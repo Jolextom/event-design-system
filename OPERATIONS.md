@@ -334,3 +334,4 @@ The collaborator page (the link + access code you share) now has a **Filter by r
 
 - Which question is used is set per event in `src/app/[tag]/theme.ts` (`reportFilters`: a label + what the question's wording starts with). Main Character Fest uses `Region`. Only those answers reach the shared page: phone numbers, allergies and everything else stay private. Add another entry (e.g. Gender) to offer another filter.
 - Region is a free-text question, so people type it differently. Spellings that differ only by capital letters or spaces are merged; "Mainland" vs "Lagos Mainland" can't be. If you want tidy groups, change the live Region question to a dropdown of your regions in the dashboard: guests who already registered keep what they typed.
+The shared page also shows a big **"N guests"** line for whatever is picked, and **Copy counts only** copies just the numbers (`Lagos Mainland: 12`, `Abuja: 4`, total) without any names.
