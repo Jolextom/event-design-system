@@ -1,12 +1,12 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback } from "react";
-import { Search, Check, Loader2, AlertCircle, KeyRound, LogOut, Star, RefreshCw, Download, Clock } from "lucide-react";
+import { Search, Check, Loader2, AlertCircle, KeyRound, LogOut, Star, RefreshCw, Download, Clock, Copy, Link2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { CollaboratorRegistryTable, CollaboratorAttendeeRow } from "../views/registry/CollaboratorRegistryTable";
-import { ago, passTitleOf, toCsv, type PendingRow, type ReportSummary } from "@/lib/eventReport";
+import { ago, groupFilterValues, normalizeFilterValue, passTitleOf, toCsv, type PendingRow, type ReportSummary } from "@/lib/eventReport";
 
 interface Collaborator {
     id: string;
@@ -46,6 +46,11 @@ export default function CollaboratePage() {
     const [loading, setLoading] = useState(false);
     const [searchQuery, setSearchQuery] = useState("");
     const [mineOnly, setMineOnly] = useState(false);
+    /** e.g. ["Region"]: the answers this event's report can be filtered by. */
+    const [filterLabels, setFilterLabels] = useState<string[]>([]);
+    /** The chosen answer per filter (normalised), e.g. { Region: "lagos mainland" }. Kept in the page address so a filtered view can be shared. */
+    const [picked, setPicked] = useState<Record<string, string>>({});
+    const [copied, setCopied] = useState<"list" | "link" | null>(null);
     const activeCode = useRef<string | null>(null);
 
     const clearSession = () => {
@@ -58,6 +63,8 @@ export default function CollaboratePage() {
         setPending(null);
         setSearchQuery("");
         setMineOnly(false);
+        setPicked({});
+        setFilterLabels([]);
         setTab("registered");
     };
 
@@ -94,6 +101,7 @@ export default function CollaboratePage() {
             setCollaborator(data.collaborator);
             setEventTitle(data.event.event_title);
             setAttendees(data.attendees);
+            setFilterLabels(Array.isArray(data.filterLabels) ? data.filterLabels : []);
             setSummary(data.summary ?? null);
             setPending(data.pending ?? null);
             setGeneratedAt(data.generatedAt ?? new Date().toISOString());
@@ -146,6 +154,51 @@ export default function CollaboratePage() {
         };
     }, [loggedIn, fetchRegistrants]);
 
+    // A filtered view can be shared: "?region=lagos mainland" in the address picks that region for whoever opens it (they still need the access code).
+    useEffect(() => {
+        if (filterLabels.length === 0) return;
+        const params = new URLSearchParams(window.location.search);
+        setPicked((prev) => {
+            const next = { ...prev };
+            for (const label of filterLabels) {
+                const fromUrl = params.get(label.toLowerCase());
+                if (fromUrl !== null && next[label] === undefined) next[label] = normalizeFilterValue(fromUrl);
+            }
+            return next;
+        });
+    }, [filterLabels]);
+
+    const choose = (label: string, key: string | null) => {
+        setPicked((prev) => {
+            const next = { ...prev };
+            if (key === null) delete next[label]; else next[label] = key;
+            return next;
+        });
+        const url = new URL(window.location.href);
+        if (key === null) url.searchParams.delete(label.toLowerCase()); else url.searchParams.set(label.toLowerCase(), key);
+        window.history.replaceState(null, "", url.toString());
+    };
+
+    const flashCopied = (what: "list" | "link") => {
+        setCopied(what);
+        setTimeout(() => setCopied(null), 2000);
+    };
+    const copyText = async (text: string, what: "list" | "link") => {
+        try {
+            await navigator.clipboard.writeText(text);
+        } catch { // older phones / non-secure contexts: fall back to a hidden textarea
+            const ta = document.createElement("textarea");
+            ta.value = text;
+            ta.style.position = "fixed";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand("copy");
+            document.body.removeChild(ta);
+        }
+        flashCopied(what);
+    };
+
     const handleLogin = async () => {
         if (!accessCode.trim()) {
             setAuthError("Please enter your access code");
@@ -158,9 +211,22 @@ export default function CollaboratePage() {
     const q = searchQuery.toLowerCase().trim();
     const filteredAttendees = attendees.filter((a) => {
         if (mineOnly && !a.isMine) return false;
+        for (const [label, key] of Object.entries(picked)) {
+            if (normalizeFilterValue(a.filters?.[label]) !== key) return false;
+        }
         if (!q) return true;
-        return a.first_name.toLowerCase().includes(q) || a.last_name.toLowerCase().includes(q) || a.email.toLowerCase().includes(q);
+        return (
+            a.first_name.toLowerCase().includes(q) ||
+            a.last_name.toLowerCase().includes(q) ||
+            a.email.toLowerCase().includes(q) ||
+            Object.values(a.filters ?? {}).some((v) => v.toLowerCase().includes(q))
+        );
     });
+    // The choices for each filter, counted over the whole list (so the numbers don't jump around as you pick).
+    const filterChoices = Object.fromEntries(filterLabels.map((label) => [label, groupFilterValues(attendees.map((a) => a.filters?.[label]))]));
+    const pickedSummary = Object.entries(picked)
+        .map(([label, key]) => `${label}: ${filterChoices[label]?.find((o) => o.key === key)?.label ?? key}`)
+        .join(", ");
     const filteredPending = (pending ?? []).filter((p) => !q || p.name.toLowerCase().includes(q) || p.email.toLowerCase().includes(q));
     const myReferralCount = attendees.filter((a) => a.isMine).length;
     const showReport = !!summary;
@@ -171,17 +237,25 @@ export default function CollaboratePage() {
             tab === "pending"
                 ? [["Name", "Email", "Ticket", "Status", "Started"], ...filteredPending.map((p) => [p.name, p.email, p.ticket, "Not paid yet", p.startedAt ?? ""])]
                 : [
-                    ["Name", "Email", "Ticket", "Status", "Registered"],
-                    ...filteredAttendees.map((a) => [`${a.first_name} ${a.last_name}`.trim(), a.email, passTitleOf(a.pass), a.check_in ? "Checked in" : "Registered", a.created_at ?? ""]),
+                    ["Name", "Email", "Ticket", "Status", "Registered", ...filterLabels],
+                    ...filteredAttendees.map((a) => [`${a.first_name} ${a.last_name}`.trim(), a.email, passTitleOf(a.pass), a.check_in ? "Checked in" : "Registered", a.created_at ?? "", ...filterLabels.map((l) => a.filters?.[l] ?? "")]),
                 ];
         const blob = new Blob(["﻿" + toCsv(rows)], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.download = `${tag}-${tab === "pending" ? "not-paid-yet" : "registered"}-${date}.csv`;
+        const which = tab === "pending" ? "not-paid-yet" : ["registered", ...Object.values(picked).map((k) => k.replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")).filter(Boolean)].join("-");
+        link.download = `${tag}-${which}-${date}.csv`;
         link.click();
         URL.revokeObjectURL(url);
     };
+
+    /** The filtered guests as plain text, ready to paste into WhatsApp or a sheet: "Name – email" per line. */
+    const listText = () =>
+        [
+            `${eventTitle}${pickedSummary ? ` (${pickedSummary})` : ""} – ${filteredAttendees.length} ${filteredAttendees.length === 1 ? "guest" : "guests"}`,
+            ...filteredAttendees.map((a) => `${`${a.first_name} ${a.last_name}`.trim()} – ${a.email}`),
+        ].join("\n");
 
     // Show loading while checking localStorage
     if (authLoading && !collaborator) {
@@ -372,6 +446,29 @@ export default function CollaboratePage() {
                         />
                     </div>
 
+                    {tab === "registered" && filterLabels.map((label) => (
+                        <div key={label} data-testid={`filter-${label.toLowerCase()}`}>
+                            <p className="mb-2 text-[10px] font-black uppercase tracking-widest text-gray-400">Filter by {label.toLowerCase()}</p>
+                            <div className="flex flex-wrap gap-2">
+                                <button
+                                    onClick={() => choose(label, null)}
+                                    className={cn("rounded-xl border px-3.5 py-2 text-xs font-black transition-all", picked[label] === undefined ? "border-gray-900 bg-gray-900 text-white" : "border-gray-100 bg-white text-gray-500 hover:text-gray-900")}
+                                >
+                                    All ({attendees.length})
+                                </button>
+                                {(filterChoices[label] ?? []).map((o) => (
+                                    <button
+                                        key={o.key || "__blank"}
+                                        onClick={() => choose(label, o.key)}
+                                        className={cn("rounded-xl border px-3.5 py-2 text-xs font-black transition-all", picked[label] === o.key ? "border-gray-900 bg-gray-900 text-white" : "border-gray-100 bg-white text-gray-500 hover:text-gray-900")}
+                                    >
+                                        {o.label} ({o.count})
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+                    ))}
+
                     <div className="flex flex-wrap items-center gap-2">
                         {collaborator.view_scope === "full_highlighted" && myReferralCount > 0 && tab === "registered" && (
                             <button
@@ -384,6 +481,22 @@ export default function CollaboratePage() {
                                 )}
                             >
                                 <Star className="w-3.5 h-3.5" /> My referrals only
+                            </button>
+                        )}
+                        {tab === "registered" && filteredAttendees.length > 0 && (
+                            <button
+                                onClick={() => copyText(listText(), "list")}
+                                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black bg-white text-gray-600 hover:text-gray-900 hover:bg-gray-50 border border-gray-100"
+                            >
+                                {copied === "list" ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />} {copied === "list" ? "Copied" : `Copy ${filteredAttendees.length} ${filteredAttendees.length === 1 ? "guest" : "guests"}`}
+                            </button>
+                        )}
+                        {Object.keys(picked).length > 0 && (
+                            <button
+                                onClick={() => copyText(window.location.href, "link")}
+                                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black bg-white text-gray-600 hover:text-gray-900 hover:bg-gray-50 border border-gray-100"
+                            >
+                                {copied === "link" ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Link2 className="w-3.5 h-3.5" />} {copied === "link" ? "Link copied" : "Copy link to this view"}
                             </button>
                         )}
                         {showReport && (
@@ -444,7 +557,7 @@ export default function CollaboratePage() {
                     <div className="text-xs font-bold text-gray-400">
                         {tab === "pending" && pending
                             ? `Showing ${filteredPending.length} of ${pending.length} not paid yet`
-                            : `Showing ${filteredAttendees.length} of ${attendees.length} guests`}
+                            : `Showing ${filteredAttendees.length} of ${attendees.length} guests${pickedSummary ? ` · ${pickedSummary}` : ""}`}
                     </div>
                     <Link href={`/${tag}`} className="text-[10px] font-bold text-gray-400 hover:text-gray-900 transition-colors">
                         View public event page →

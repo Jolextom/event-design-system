@@ -53,6 +53,12 @@ export interface PageTheme {
     brandName?: string;
     /** The browser tab title and the text shown when the event link is shared or searched. Omit to keep the platform's generic ones. */
     meta?: { title: string; description: string; siteName?: string; /** Added to the description only while a group ticket still has stock (so the preview never promises a sold-out deal). */ promoLine?: string };
+    /**
+     * Questions the shared guest-list report (the collaborator link) may filter by, e.g. region. A question matches when its
+     * wording starts with `questionStartsWith`. Only these answers are ever sent to the report: nothing else a guest typed
+     * (phone number, allergies...) is exposed there. Omit for no filters.
+     */
+    reportFilters?: { label: string; questionStartsWith: string }[];
     /** Show a live "only N left" meter under limited tickets of this kind (real numbers only). Omit for none. */
     stockMeter?: StockMeterConfig;
     /**
@@ -142,6 +148,7 @@ const MAIN_CHARACTER_FEST: PageTheme = {
         siteName: "Campus Yo-Pro Ministry",
     },
     stockMeter: { passType: "group", singular: "group", plural: "groups" },
+    reportFilters: [{ label: "Region", questionStartsWith: "region" }],
     colorScheme: "dark",
     allowInvites: false,
     community: {
@@ -221,6 +228,11 @@ export function communityForTag(tag?: string | null): CommunityLink | undefined 
 /** Can the buyer of a group ticket invite the others to fill in their own details? (False for events that want everyone filled in at checkout.) */
 export function invitesAllowedForTag(tag?: string | null): boolean {
     return resolveTheme(tag).allowInvites !== false;
+}
+
+/** The questions the shared guest-list report can be filtered by for this event (none for events without a setup). */
+export function reportFiltersForTag(tag?: string | null): { label: string; questionStartsWith: string }[] {
+    return resolveTheme(tag).reportFilters ?? [];
 }
 
 /** The name to show instead of the platform's own for this event's public pages. */

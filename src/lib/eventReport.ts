@@ -119,3 +119,46 @@ export function ago(iso: string | null | undefined, now: number = Date.now()): s
     if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
     return `${Math.floor(s / 86400)} d ago`;
 }
+
+/* ---- Filters on the shared report (e.g. "Region") -------------------------------------------------------------- */
+
+/** What guests who left a filter question blank are grouped under. */
+export const NOT_GIVEN = "Not given";
+
+/** One comparable form of a typed answer, so "Lagos  Mainland", "lagos mainland " and "LAGOS MAINLAND" are the same region. */
+export function normalizeFilterValue(v: unknown): string {
+    return String(v ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+export interface FilterOption {
+    /** normalizeFilterValue(...) of the answer; "" = left blank. */
+    key: string;
+    /** How to show it: the spelling guests used most (first one wins a tie). */
+    label: string;
+    count: number;
+}
+
+/** The distinct answers with how many guests gave each, biggest first (blank answers last, as "Not given"). */
+export function groupFilterValues(values: unknown[]): FilterOption[] {
+    const groups = new Map<string, { count: number; spellings: Map<string, number> }>();
+    for (const raw of values) {
+        const shown = String(raw ?? "").trim().replace(/\s+/g, " ");
+        const key = normalizeFilterValue(raw);
+        const g = groups.get(key) ?? { count: 0, spellings: new Map() };
+        g.count++;
+        g.spellings.set(shown, (g.spellings.get(shown) ?? 0) + 1);
+        groups.set(key, g);
+    }
+    const options = [...groups].map(([key, g]) => {
+        const best = [...g.spellings].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+        return { key, label: key === "" ? NOT_GIVEN : best, count: g.count };
+    });
+    return options.sort((a, b) => (a.key === "" ? 1 : b.key === "" ? -1 : b.count - a.count || a.label.localeCompare(b.label)));
+}
+
+/** The ids of the questions whose wording starts with `startsWith` (case-insensitive): "Region (e.g. Lagos Mainland…)" matches "region". */
+export function matchFilterQuestionIds(questions: { id: string; title?: string | null }[], startsWith: string): string[] {
+    const s = startsWith.trim().toLowerCase();
+    if (!s) return [];
+    return questions.filter((q) => String(q.title ?? "").trim().toLowerCase().startsWith(s)).map((q) => q.id);
+}

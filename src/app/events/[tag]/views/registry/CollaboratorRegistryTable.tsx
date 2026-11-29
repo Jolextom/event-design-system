@@ -18,6 +18,8 @@ export interface CollaboratorAttendeeRow {
     /** The database sends a to-one embed as an object (older code expected an array): both are read. */
     pass?: unknown;
     order?: unknown;
+    /** Answers the shared report can filter by, e.g. { Region: "Lagos Mainland" }. */
+    filters?: Record<string, string>;
 }
 
 interface CollaboratorRegistryTableProps {
@@ -93,6 +95,7 @@ export function CollaboratorRegistryTable({ attendees, loading, emptyMessage }: 
                                 </div>
                                 <p className="text-[10px] font-bold text-gray-400 mt-0.5">
                                     {attendee.email} • {passTitleOf(attendee.pass)}
+                                    {Object.values(attendee.filters ?? {}).filter((v) => v.trim()).map((v) => ` • ${v.trim()}`).join("")}
                                     {attendee.created_at ? ` • ${ago(attendee.created_at)}` : ""}
                                 </p>
                             </div>
