@@ -50,7 +50,7 @@ export default function CollaboratePage() {
     const [filterLabels, setFilterLabels] = useState<string[]>([]);
     /** The chosen answer per filter (normalised), e.g. { Region: "lagos mainland" }. Kept in the page address so a filtered view can be shared. */
     const [picked, setPicked] = useState<Record<string, string>>({});
-    const [copied, setCopied] = useState<"list" | "link" | null>(null);
+    const [copied, setCopied] = useState<"list" | "link" | "counts" | null>(null);
     const activeCode = useRef<string | null>(null);
 
     const clearSession = () => {
@@ -179,11 +179,11 @@ export default function CollaboratePage() {
         window.history.replaceState(null, "", url.toString());
     };
 
-    const flashCopied = (what: "list" | "link") => {
+    const flashCopied = (what: "list" | "link" | "counts") => {
         setCopied(what);
         setTimeout(() => setCopied(null), 2000);
     };
-    const copyText = async (text: string, what: "list" | "link") => {
+    const copyText = async (text: string, what: "list" | "link" | "counts") => {
         try {
             await navigator.clipboard.writeText(text);
         } catch { // older phones / non-secure contexts: fall back to a hidden textarea
@@ -255,6 +255,13 @@ export default function CollaboratePage() {
         [
             `${eventTitle}${pickedSummary ? ` (${pickedSummary})` : ""} – ${filteredAttendees.length} ${filteredAttendees.length === 1 ? "guest" : "guests"}`,
             ...filteredAttendees.map((a) => `${`${a.first_name} ${a.last_name}`.trim()} – ${a.email}`),
+        ].join("\n");
+
+    /** Just the numbers: guests per region (over the whole list, whatever is picked) and the total, for when the names aren't needed. */
+    const countsText = () =>
+        [
+            `${eventTitle} – ${attendees.length} registered`,
+            ...filterLabels.flatMap((label) => [`By ${label.toLowerCase()}:`, ...(filterChoices[label] ?? []).map((o) => `${o.label}: ${o.count}`)]),
         ].join("\n");
 
     // Show loading while checking localStorage
@@ -469,7 +476,22 @@ export default function CollaboratePage() {
                         </div>
                     ))}
 
+                    {tab === "registered" && (
+                        <p className="text-sm font-black text-gray-900" data-testid="guest-count">
+                            {filteredAttendees.length} {filteredAttendees.length === 1 ? "guest" : "guests"}
+                            {pickedSummary ? <span className="font-bold text-gray-400"> · {pickedSummary}</span> : null}
+                        </p>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2">
+                        {tab === "registered" && filterLabels.length > 0 && (
+                            <button
+                                onClick={() => copyText(countsText(), "counts")}
+                                className="flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black bg-white text-gray-600 hover:text-gray-900 hover:bg-gray-50 border border-gray-100"
+                            >
+                                {copied === "counts" ? <Check className="w-3.5 h-3.5 text-green-600" /> : <Copy className="w-3.5 h-3.5" />} {copied === "counts" ? "Copied" : "Copy counts only"}
+                            </button>
+                        )}
                         {collaborator.view_scope === "full_highlighted" && myReferralCount > 0 && tab === "registered" && (
                             <button
                                 onClick={() => setMineOnly((v) => !v)}
