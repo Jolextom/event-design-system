@@ -90,7 +90,8 @@ export async function POST(
             const { data: questions } = await supabase.from("questions").select("id, title").eq("event_id", event.id);
             const labelOfQuestion = new Map<string, string>();
             for (const def of filterDefs) {
-                const ids = matchFilterQuestionIds((questions ?? []) as { id: string; title: string }[], def.questionStartsWith);
+                const ids = matchFilterQuestionIds((questions ?? []) as { id: string; title: string }[], def.questionContains);
+                if (ids.length === 0) console.warn(`collaborator-registrants: no question mentions "${def.questionContains}" for ${tag}; its questions:`, (questions ?? []).map((q: { title: string }) => q.title));
                 if (ids.length > 0 && !filterLabels.includes(def.label)) filterLabels.push(def.label);
                 ids.forEach((id) => labelOfQuestion.set(id, def.label));
             }

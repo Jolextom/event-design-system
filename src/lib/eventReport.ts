@@ -156,9 +156,9 @@ export function groupFilterValues(values: unknown[]): FilterOption[] {
     return options.sort((a, b) => (a.key === "" ? 1 : b.key === "" ? -1 : b.count - a.count || a.label.localeCompare(b.label)));
 }
 
-/** The ids of the questions whose wording starts with `startsWith` (case-insensitive): "Region (e.g. Lagos Mainland…)" matches "region". */
-export function matchFilterQuestionIds(questions: { id: string; title?: string | null }[], startsWith: string): string[] {
-    const s = startsWith.trim().toLowerCase();
+/** The ids of the questions whose wording mentions `keyword` (case-insensitive): "Region (e.g. Lagos…)" and "Which region are you in?" both match "region". */
+export function matchFilterQuestionIds(questions: { id: string; title?: string | null }[], keyword: string): string[] {
+    const s = keyword.trim().toLowerCase();
     if (!s) return [];
-    return questions.filter((q) => String(q.title ?? "").trim().toLowerCase().startsWith(s)).map((q) => q.id);
+    return questions.filter((q) => String(q.title ?? "").toLowerCase().includes(s)).map((q) => q.id);
 }
