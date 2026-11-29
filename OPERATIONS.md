@@ -328,3 +328,9 @@ update passes p set quantity_sold = case
   else (select count(*) from attendees a where a.pass_id = p.id and a.email_status is distinct from 'invited')
 end;
 ```
+
+## Filter the shared guest list by region
+The collaborator page (the link + access code you share) now has a **Filter by region** row of buttons, one per region with its count ("Lagos Mainland (12)"). Pick one and the list, the footer count, **Copy N guests** (name – email lines, ready for WhatsApp) and **Download CSV** all follow it. **Copy link to this view** gives an address like `…/events/main-character-fest/collaborate?region=lagos%20mainland`: whoever opens it and enters the access code lands on that region.
+
+- Which question is used is set per event in `src/app/[tag]/theme.ts` (`reportFilters`: a label + what the question's wording starts with). Main Character Fest uses `Region`. Only those answers reach the shared page: phone numbers, allergies and everything else stay private. Add another entry (e.g. Gender) to offer another filter.
+- Region is a free-text question, so people type it differently. Spellings that differ only by capital letters or spaces are merged; "Mainland" vs "Lagos Mainland" can't be. If you want tidy groups, change the live Region question to a dropdown of your regions in the dashboard: guests who already registered keep what they typed.

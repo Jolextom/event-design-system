@@ -61,3 +61,18 @@ test("ago", () => {
     assert.equal(ago("2026-11-03T12:00:00Z", now), "2 d ago");
     assert.equal(ago(null, now), "");
 });
+
+import { groupFilterValues, matchFilterQuestionIds, normalizeFilterValue, NOT_GIVEN } from "./eventReport.ts";
+
+test("typed answers that differ only by case or spacing count as one region", () => {
+    assert.equal(normalizeFilterValue("  Lagos   Mainland "), normalizeFilterValue("lagos mainland"));
+    const opts = groupFilterValues(["Lagos Mainland", "lagos mainland ", "Lagos Mainland", "Abuja", "", null, "Lagos Island"]);
+    assert.deepEqual(opts.map((o) => [o.label, o.count]), [["Lagos Mainland", 3], ["Abuja", 1], ["Lagos Island", 1], [NOT_GIVEN, 2]]);
+    assert.equal(opts[0].key, "lagos mainland");
+    assert.equal(opts.at(-1)?.key, "", "blank answers sort last and match the empty key");
+});
+test("the filter question is found by the start of its wording, ignoring case", () => {
+    const qs = [{ id: "1", title: "Region (e.g. Lagos Mainland, Lagos Island, Abuja)" }, { id: "2", title: "Phone number" }, { id: "3", title: "region" }, { id: "4", title: null }];
+    assert.deepEqual(matchFilterQuestionIds(qs, "Region"), ["1", "3"]);
+    assert.deepEqual(matchFilterQuestionIds(qs, ""), []);
+});
