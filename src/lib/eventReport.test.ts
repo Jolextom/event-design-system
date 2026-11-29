@@ -71,8 +71,8 @@ test("typed answers that differ only by case or spacing count as one region", ()
     assert.equal(opts[0].key, "lagos mainland");
     assert.equal(opts.at(-1)?.key, "", "blank answers sort last and match the empty key");
 });
-test("the filter question is found by the start of its wording, ignoring case", () => {
-    const qs = [{ id: "1", title: "Region (e.g. Lagos Mainland, Lagos Island, Abuja)" }, { id: "2", title: "Phone number" }, { id: "3", title: "region" }, { id: "4", title: null }];
+test("the filter question is found by a word in its wording, ignoring case", () => {
+    const qs = [{ id: "1", title: "Region (e.g. Lagos Mainland, Lagos Island, Abuja)" }, { id: "2", title: "Phone number" }, { id: "3", title: "Which REGION are you in?" }, { id: "4", title: null }];
     assert.deepEqual(matchFilterQuestionIds(qs, "Region"), ["1", "3"]);
     assert.deepEqual(matchFilterQuestionIds(qs, ""), []);
 });

@@ -55,10 +55,10 @@ export interface PageTheme {
     meta?: { title: string; description: string; siteName?: string; /** Added to the description only while a group ticket still has stock (so the preview never promises a sold-out deal). */ promoLine?: string };
     /**
      * Questions the shared guest-list report (the collaborator link) may filter by, e.g. region. A question matches when its
-     * wording starts with `questionStartsWith`. Only these answers are ever sent to the report: nothing else a guest typed
+     * wording contains `questionContains`. Only these answers are ever sent to the report: nothing else a guest typed
      * (phone number, allergies...) is exposed there. Omit for no filters.
      */
-    reportFilters?: { label: string; questionStartsWith: string }[];
+    reportFilters?: { label: string; questionContains: string }[];
     /** Show a live "only N left" meter under limited tickets of this kind (real numbers only). Omit for none. */
     stockMeter?: StockMeterConfig;
     /**
@@ -148,7 +148,7 @@ const MAIN_CHARACTER_FEST: PageTheme = {
         siteName: "Campus Yo-Pro Ministry",
     },
     stockMeter: { passType: "group", singular: "group", plural: "groups" },
-    reportFilters: [{ label: "Region", questionStartsWith: "region" }],
+    reportFilters: [{ label: "Region", questionContains: "region" }],
     colorScheme: "dark",
     allowInvites: false,
     community: {
@@ -231,7 +231,7 @@ export function invitesAllowedForTag(tag?: string | null): boolean {
 }
 
 /** The questions the shared guest-list report can be filtered by for this event (none for events without a setup). */
-export function reportFiltersForTag(tag?: string | null): { label: string; questionStartsWith: string }[] {
+export function reportFiltersForTag(tag?: string | null): { label: string; questionContains: string }[] {
     return resolveTheme(tag).reportFilters ?? [];
 }
 
