@@ -50,6 +50,13 @@ export default function RegistrationPage() {
     const [formError, setFormError] = useState<string | null>(null);  // Form validation errors
     const [event, setEvent] = useState<Event | null>(null);
     const [passes, setPasses] = useState<Pass[]>([]);
+    // Every ticket the event has (private ones too): a valid free-ticket code unlocks one of them.
+    const [allPasses, setAllPasses] = useState<Pass[]>([]);
+    const [appliedCode, setAppliedCode] = useState<string | null>(null);
+    const [codeOpen, setCodeOpen] = useState(false);
+    const [codeInput, setCodeInput] = useState("");
+    const [codeError, setCodeError] = useState<string | null>(null);
+    const [codeBusy, setCodeBusy] = useState(false);
     const [questions, setQuestions] = useState<Question[]>([]);
 
     const [step, setStep] = useState(1);
@@ -173,6 +180,7 @@ export default function RegistrationPage() {
                     // Private tickets (hidden) are not listed; they open only through their own link, and then show alone.
                     const viaLink = privateTicketId ? sortedPasses.find((p: any) => p.id === privateTicketId && p.is_hidden) : undefined;
                     const listed = viaLink ? [viaLink] : sortedPasses.filter((p: any) => !p.is_hidden);
+                    setAllPasses(sortedPasses);
                     setPasses(listed);
 
                     if (listed.length > 0) {
@@ -230,6 +238,48 @@ export default function RegistrationPage() {
             document.removeEventListener("visibilitychange", refresh);
         };
     }, [eventId, meterCfg]);
+
+    // A free-ticket code: the server says which ticket it unlocks (and rechecks it when the registration is sent).
+    const applyCode = async (raw: string) => {
+        const code = raw.trim();
+        if (!code || codeBusy) return;
+        setCodeBusy(true);
+        setCodeError(null);
+        try {
+            const res = await fetch(`/api/v1/events/${encodeURIComponent(tag ?? "")}/ticket-code`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ code }),
+            });
+            const data = await res.json().catch(() => ({}));
+            const unlocked = res.ok ? allPasses.find((p) => p.id === data.passId) : undefined;
+            if (!unlocked) {
+                setCodeError(data?.error || "That code isn't valid. Check it and try again.");
+                return;
+            }
+            setAppliedCode(code);
+            setPasses([unlocked]);
+            setSelectedTicket(unlocked.id);
+            setCodeOpen(false);
+            setCodeInput("");
+        } catch {
+            setCodeError("Couldn't check that code. Check your connection and try again.");
+        } finally {
+            setCodeBusy(false);
+        }
+    };
+    const clearCode = () => {
+        setAppliedCode(null);
+        const listed = allPasses.filter((p) => !p.is_hidden);
+        setPasses(listed);
+        if (listed.length > 0) setSelectedTicket(listed[0].id);
+    };
+    // A link like /main-character-fest?code=K7P2-9QXM applies the code by itself.
+    const codeFromLink = searchParams.get("code");
+    useEffect(() => {
+        if (codeFromLink && allPasses.length > 0 && !appliedCode) applyCode(codeFromLink);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [codeFromLink, allPasses]);
 
     // --- Helpers ---
     const currentTicket = passes.find(t => t.id === selectedTicket);
@@ -389,6 +439,7 @@ export default function RegistrationPage() {
                 passId: pass.id,
                 guests: validGuests,
                 referralCode,
+                ticketCode: appliedCode,
             });
 
             if (!result.ok) throw new Error(result.error);
@@ -437,10 +488,10 @@ export default function RegistrationPage() {
     const theme = resolveTheme(event.tag ?? tag);
     const now = new Date();
     const regClosed = registrationClosed(event, now);
-    const isPaid = !currentTicket?.is_free && (currentTicket?.price ?? 0) > 0;
+    const isPaid = !appliedCode && !currentTicket?.is_free && (currentTicket?.price ?? 0) > 0;
     const fmtNaira = (n: number) =>
         `₦${n.toLocaleString("en-NG", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-    const priceLabel = (p: Pass) => (p.is_free ? "Free" : fmtNaira(p.price ?? 0));
+    const priceLabel = (p: Pass) => (p.is_free || !!appliedCode ? "Free" : fmtNaira(p.price ?? 0));
     const whenLabel = (iso: string) =>
         new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
     /** Why this ticket can't be bought right now, or null if it can. (The server re-checks all of this.) */
@@ -454,10 +505,40 @@ export default function RegistrationPage() {
     // What the customer pays for the selected ticket, including any service fee for this event.
     // Display only: the server computes the real amount again from the database.
     const currentCharge = currentTicket
-        ? computeCharge(currentTicket.is_free ? 0 : (currentTicket.price ?? 0), event.fee_config)
+        ? computeCharge(currentTicket.is_free || appliedCode ? 0 : (currentTicket.price ?? 0), event.fee_config)
         : null;
     const canRegister = !!currentTicket && !unavailableReason(currentTicket) && !regClosed;
     const ctaText = canRegister ? theme.ctaLabel : regClosed ? "Registration closed" : (currentTicket && unavailableReason(currentTicket)) || "Unavailable";
+
+    // "Have a code?" for free-ticket codes
+    const codeBox = appliedCode ? (
+        <div className={cn("flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-sm", hairline)} data-testid="code-applied">
+            <span>Code applied: your ticket is free.</span>
+            <button type="button" onClick={clearCode} className={cn("font-medium underline", muted)}>Remove</button>
+        </div>
+    ) : (
+        <div>
+            {!codeOpen ? (
+                <button type="button" onClick={() => setCodeOpen(true)} className={cn("text-sm underline", muted)}>Have a code?</button>
+            ) : (
+                <form onSubmit={(e) => { e.preventDefault(); applyCode(codeInput); }} className="flex gap-2">
+                    <input
+                        value={codeInput}
+                        onChange={(e) => setCodeInput(e.target.value)}
+                        placeholder="Enter your code"
+                        aria-label="Ticket code"
+                        autoCapitalize="characters"
+                        autoComplete="off"
+                        className={cn(inputCls, "h-11 flex-1 uppercase")}
+                    />
+                    <button type="submit" disabled={codeBusy || !codeInput.trim()} className={cn(primaryBtn, "h-11 w-auto px-5 text-[15px]")}>
+                        {codeBusy ? "Checking…" : "Apply"}
+                    </button>
+                </form>
+            )}
+            {codeError && <p role="alert" className="mt-1.5 text-sm text-red-500">{codeError}</p>}
+        </div>
+    );
 
     const startDate = event.start_date ? new Date(event.start_date) : null;
     const endDate = event.end_date ? new Date(event.end_date) : null;
@@ -738,6 +819,7 @@ export default function RegistrationPage() {
                                     <>
                                         <p className={cn("text-[15px] leading-relaxed", muted)}>{theme.welcomeText}</p>
                                         {renderTicketSelector(filteredPasses)}
+                                        {codeBox}
                                         {currentCharge?.applied && (
                                             <p className={cn("text-sm", muted)}>A {currentCharge.label.toLowerCase()} is added at checkout.</p>
                                         )}
@@ -758,6 +840,7 @@ export default function RegistrationPage() {
                                                 Ticket sales haven&apos;t started yet. Check back soon.
                                             </p>
                                         </div>
+                                        {codeBox}
                                         <button type="button" disabled className={cn(primaryBtn, "h-11 text-[15px]")}>
                                             Tickets coming soon
                                         </button>

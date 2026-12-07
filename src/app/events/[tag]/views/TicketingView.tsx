@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { createPortal } from "react-dom";
 import { SelectionLogicView } from "./SelectionLogicView";
 import { PaymentsPanel } from "./PaymentsPanel";
+import { TicketCodesPanel } from "./TicketCodesPanel";
 
 interface TicketingViewProps {
     passes: Pass[];
@@ -87,7 +88,7 @@ export function TicketingView({
         setCopiedPassId(passId);
         setTimeout(() => setCopiedPassId(null), 2000);
     };
-    const [activeTab, setActiveTab] = useState<'tickets' | 'logic' | 'payments'>('tickets');
+    const [activeTab, setActiveTab] = useState<'tickets' | 'logic' | 'payments' | 'codes'>('tickets');
 
     // Delete pass handler
     const handleDeletePass = async () => {
@@ -183,6 +184,15 @@ export function TicketingView({
                         )}
                     >
                         <CircleDollarSign className="w-3.5 h-3.5" /> Payments
+                    </button>
+                    <button
+                        onClick={() => setActiveTab('codes')}
+                        className={cn(
+                            "px-6 py-2.5 rounded-xl text-[11px] font-black uppercase tracking-widest transition-all flex items-center gap-2",
+                            activeTab === 'codes' ? "bg-white text-gray-900 shadow-sm border border-gray-100" : "text-gray-400 hover:text-gray-600"
+                        )}
+                    >
+                        <Tag className="w-3.5 h-3.5" /> Codes
                     </button>
                 </div>
 
@@ -367,6 +377,8 @@ export function TicketingView({
                             onPassUpdated={onPassUpdated}
                         />
                     </div>
+                ) : activeTab === 'codes' ? (
+                    eventId ? <TicketCodesPanel key={eventId} eventId={eventId} eventTag={eventTag} passes={passes} /> : null
                 ) : (
                     eventId ? (
                         <PaymentsPanel

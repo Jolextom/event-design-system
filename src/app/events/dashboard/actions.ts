@@ -9,6 +9,7 @@ import { parseOptionalEmail, platformFrom } from "@/lib/platformEmail";
 import { SUPPORT_EMAIL_COLUMN_SQL } from "@/lib/supportEmail";
 import { explainEmailError } from "@/lib/emailTestHelp";
 import { deleteEvent, previewEventDelete, type EventDeletePreview } from "@/lib/eventDelete";
+import { TICKET_CODES_SQL, codeState, formatCode, generateCodes, isMissingCodesTable, type CodeState, type TicketCodeRow } from "@/lib/ticketCodes";
 
 /**
  * Deleting an event from the dashboard.
@@ -116,4 +117,87 @@ export async function saveSupportEmailAction(input: { accessToken: string; event
     }
     if (!data || data.length === 0) return { ok: false, error: "The event wasn't updated. Please try again." };
     return { ok: true, email };
+}
+
+
+/**
+ * Free-ticket codes (organiser only). Each action works out who is calling from the login token and checks they own
+ * the event; the codes table has no public access, so everything goes through here.
+ */
+export interface TicketCodeListItem {
+    id: string;
+    code: string;
+    passId: string;
+    passTitle: string;
+    note: string | null;
+    state: CodeState;
+    usedBy: string | null;
+    usedAt: string | null;
+    createdAt: string | null;
+}
+export type TicketCodesResponse = { ok: true; codes: TicketCodeListItem[] } | { ok: false; error: string; sql?: string };
+
+const MISSING_CODES_TABLE: TicketCodesResponse = { ok: false, error: "The database doesn't have the ticket-codes table yet. Run this once in the Supabase SQL editor, then reload:", sql: TICKET_CODES_SQL };
+
+async function listCodes(eventId: string): Promise<TicketCodesResponse> {
+    const db = adminClient();
+    const [{ data, error }, { data: passes }] = await Promise.all([
+        db.from("ticket_codes").select("*").eq("event_id", eventId).order("created_at", { ascending: false }).limit(1000),
+        db.from("passes").select("id, title").eq("event_id", eventId),
+    ]);
+    if (error) return isMissingCodesTable(error) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't load codes: ${error.message}` };
+    const titles = new Map((passes ?? []).map((p: { id: string; title: string }) => [p.id, p.title]));
+    return {
+        ok: true,
+        codes: ((data ?? []) as TicketCodeRow[]).map((r) => ({
+            id: r.id,
+            code: formatCode(r.code),
+            passId: r.pass_id,
+            passTitle: titles.get(r.pass_id) ?? "(deleted ticket)",
+            note: r.note ?? null,
+            state: codeState(r),
+            usedBy: r.used_by_email ?? null,
+            usedAt: r.used_at ?? null,
+            createdAt: r.created_at ?? null,
+        })),
+    };
+}
+
+export async function listTicketCodesAction(input: { accessToken: string; eventId: string }): Promise<TicketCodesResponse> {
+    const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    return listCodes(input.eventId);
+}
+
+export async function createTicketCodesAction(input: { accessToken: string; eventId: string; passId: string; count: number; note?: string }): Promise<TicketCodesResponse> {
+    const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    const count = Math.floor(Number(input.count));
+    if (!Number.isFinite(count) || count < 1 || count > 100) return { ok: false, error: "Choose between 1 and 100 codes." };
+    if (typeof input.passId !== "string") return { ok: false, error: "Choose which ticket the codes are for." };
+    const rl = rateLimit(`ticket-codes:${auth.userId}`, 20, 10 * 60 * 1000);
+    if (!rl.ok) return { ok: false, error: `Too many requests. Try again in ${rl.retryAfterSec}s.` };
+
+    const db = adminClient();
+    const { data: pass } = await db.from("passes").select("id").eq("id", input.passId).eq("event_id", input.eventId).maybeSingle();
+    if (!pass) return { ok: false, error: "That ticket isn't part of this event." };
+
+    const { data: existing, error: existErr } = await db.from("ticket_codes").select("code").eq("event_id", input.eventId).limit(5000);
+    if (existErr) return isMissingCodesTable(existErr) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't create codes: ${existErr.message}` };
+    if ((existing?.length ?? 0) + count > 1000) return { ok: false, error: "That would be more than 1000 codes for this event. Delete some old ones first." };
+
+    const note = typeof input.note === "string" ? input.note.trim().slice(0, 80) || null : null;
+    const fresh = generateCodes(count, new Set((existing ?? []).map((r: { code: string }) => r.code)));
+    const { error } = await db.from("ticket_codes").insert(fresh.map((code) => ({ event_id: input.eventId, pass_id: input.passId, code, note })));
+    if (error) return isMissingCodesTable(error) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't create codes: ${error.message}` };
+    return listCodes(input.eventId);
+}
+
+export async function deleteTicketCodeAction(input: { accessToken: string; eventId: string; codeId: string }): Promise<TicketCodesResponse> {
+    const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    if (typeof input.codeId !== "string") return { ok: false, error: "Missing code." };
+    const { error } = await adminClient().from("ticket_codes").delete().eq("id", input.codeId).eq("event_id", input.eventId);
+    if (error) return isMissingCodesTable(error) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't delete: ${error.message}` };
+    return listCodes(input.eventId);
 }

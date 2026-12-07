@@ -343,3 +343,11 @@ On the shared guest-list page, **Copy N guests** now copies `Name – phone numb
 In the dashboard: Ticketing → Create Ticket (or the settings icon on an existing one) → tick **Private ticket**. A private ticket is not listed on the public event page. On its row in Ticketing click **Copy private link** and give that link (`/main-character-fest?ticket=<id>`) to the people who should have it. Opening it shows the normal registration form with only that ticket; the guests then appear in the registry and the shared guest list like everyone else.
 - For people to get it free: tick **Free** too. Set **Total Capacity** to the number of tickets you gave out (e.g. 6): the link stops working for new people once they're all taken.
 - The link is a hard-to-guess address, not a password: anyone you forward it to can use it until the tickets run out.
+
+## Free-ticket codes (single-use)
+For tickets you hand out (free tickets at an orientation, sponsors, speakers...). Dashboard → your event → Ticketing → **Codes** tab: pick the ticket, how many codes, an optional label, **Create codes**. You get codes like `K7P2-9QXM`. Give one to each person as the **Code** or as the **Link** (`/main-character-fest?code=K7P2-9QXM`, which applies it automatically).
+
+- On the event page the person taps **Have a code?**, enters it, and the ticket becomes free for them. When their registration completes the code is **used up**: a forwarded code gives "That code has already been used." The Codes tab shows each code as Unused / Used and who used it. A registration that fails (for example the email is already registered) gives the code back.
+- A code makes that ticket free whatever it normally costs, so it is still limited by the ticket's own capacity. A good setup for hand-outs: create a **Free, Private** ticket (Ticketing → Create Ticket) with capacity = how many you give out, then make that many codes for it. The private ticket never shows to the public; only a code reveals it.
+- Wrong codes are rate-limited (8 misses per 10 minutes per visitor). The server decides everything again at checkout; nothing in the browser can make a ticket free.
+- **One-time setup:** the first time you open the Codes tab it may show a box with SQL (the `ticket_codes` table). Run it once in the Supabase SQL editor (it only adds a table) and reload. It is also in `supabase/schema.sql`.

@@ -375,3 +375,21 @@ create policy "event-images: organisers delete from their own folder"
 -- Read live when an email is sent or a receipt is shown, so changing it needs no redeploy.
 ALTER TABLE public.events ADD COLUMN IF NOT EXISTS support_email TEXT;
 NOTIFY pgrst, 'reload schema';
+
+-- Free-ticket codes (single-use codes an organiser hands out; the app creates/reads them on the server only)
+create table if not exists public.ticket_codes (
+  id uuid primary key default gen_random_uuid(),
+  event_id uuid not null references public.events(id) on delete cascade,
+  pass_id uuid not null references public.passes(id) on delete cascade,
+  code text not null,
+  max_uses integer not null default 1 check (max_uses >= 1),
+  used_count integer not null default 0,
+  used_by_email text,
+  used_at timestamptz,
+  note text,
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (event_id, code)
+);
+alter table public.ticket_codes enable row level security;
+-- no policies on purpose: only the server (service role) can read or write codes;
