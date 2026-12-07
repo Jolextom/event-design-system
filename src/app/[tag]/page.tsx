@@ -931,6 +931,7 @@ export default function RegistrationPage() {
                             </div>
 
                             <div className="min-h-0 flex-1 space-y-8 overflow-y-auto overscroll-contain px-5 py-5">
+                                {codeBox}
                                 {guests.map((guest, index) => {
                                     const isPrimary = index === 0;
 
