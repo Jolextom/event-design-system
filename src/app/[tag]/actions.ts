@@ -26,6 +26,7 @@ export async function submitRegistration(input: {
     passId: string;
     guests: CheckoutGuestInput[];
     referralCode?: string | null;
+    ticketCode?: string | null;
 }): Promise<RegistrationResult> {
     if (
         !input ||
@@ -52,6 +53,7 @@ export async function submitRegistration(input: {
             passId: input.passId,
             guests: input.guests,
             referralCode: typeof input.referralCode === "string" ? input.referralCode : null,
+            ticketCode: typeof input.ticketCode === "string" && input.ticketCode.length <= 40 ? input.ticketCode : null,
             origin,
         });
 

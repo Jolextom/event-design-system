@@ -6,6 +6,7 @@ import { fulfillOrder } from "./registrations";
 import { computeCharge } from "./fees";
 import { passSaleState, registrationClosed } from "./sales";
 import { missingRequiredQuestion, type RuleQuestion } from "./answers";
+import { claimCode, codeProblem, lookupCode, releaseCode, type TicketCodeRow } from "./ticketCodes";
 
 /**
  * Server-side checkout. The ONE place where a registration becomes an order,
@@ -39,6 +40,8 @@ export interface CheckoutInput {
     guests: CheckoutGuestInput[];
     /** ?ref= collaborator referral code */
     referralCode?: string | null;
+    /** A free-ticket code the organiser handed out: makes this ticket free and is used up by this registration. */
+    ticketCode?: string | null;
     /** Where Paystack sends the customer afterwards. Defaults to the receipt page on `origin`. */
     callbackUrl?: string | null;
     /** Site origin used to build the default callback URL, e.g. https://events.example.com */
@@ -190,11 +193,24 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
     const remaining = (pass.quantity_available || 0) - (pass.quantity_sold || 0);
     if (ticketQuantity > remaining) return fail(409, `Only ${remaining} ticket(s) remaining for ${pass.title}`);
 
+    // --- Free-ticket code: checked here, against the database, for THIS ticket ---
+    let codeRow: TicketCodeRow | null = null;
+    if (input.ticketCode) {
+        codeRow = await lookupCode(supabase, event.id, input.ticketCode);
+        const problem = codeProblem(codeRow, pass.id, now);
+        if (problem) return fail(403, problem);
+        if (!isGroup && finalGuests.length > 1) return fail(400, "A code covers one free ticket.");
+    }
+
     // --- Price: from the database, never from the caller ---
     // Individual tickets are priced per person; a group ticket is one flat price.
     const unitPrice = Number(pass.price ?? 0);
-    const subtotal = pass.is_free ? 0 : isGroup ? unitPrice : unitPrice * finalGuests.length;
-    const isPaid = !pass.is_free && subtotal > 0;
+    const subtotal = pass.is_free || codeRow ? 0 : isGroup ? unitPrice : unitPrice * finalGuests.length;
+    const isPaid = !pass.is_free && !codeRow && subtotal > 0;
+
+    // Take the code's use now, atomically: if someone else just used it, stop here (before an order exists).
+    if (codeRow && !(await claimCode(supabase, codeRow, primary.email, now))) return fail(409, "That code has just been used.");
+    const giveCodeBack = async () => { if (codeRow) await releaseCode(supabase, codeRow.id); };
     const charge = computeCharge(isPaid ? subtotal : 0, event.fee_config);
 
     // --- Order ---
@@ -248,6 +264,7 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
 
     if (orderErr || !order) {
         console.error("checkout: order upsert failed:", orderErr);
+        await giveCodeBack();
         return fail(500, "Failed to create order");
     }
 
@@ -289,16 +306,21 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
     }
 
     // --- Free: fulfil now (attendees, answers, emails) ---
-    await fulfillOrder({
-        orderId: order.id,
-        eventId: event.id,
-        passId: pass.id,
-        eventTag: event.tag || "event",
-        validGuests: finalGuests,
-        totalAmount: 0,
-        supabaseClient: supabase,
-        referredByCollaboratorId,
-    });
+    try {
+        await fulfillOrder({
+            orderId: order.id,
+            eventId: event.id,
+            passId: pass.id,
+            eventTag: event.tag || "event",
+            validGuests: finalGuests,
+            totalAmount: 0,
+            supabaseClient: supabase,
+            referredByCollaboratorId,
+        });
+    } catch (err) {
+        await giveCodeBack(); // e.g. this email is already registered: the code stays usable
+        throw err;
+    }
 
     return { ok: true, status: "registered", orderRef };
 }
