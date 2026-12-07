@@ -250,11 +250,11 @@ export default function CollaboratePage() {
         URL.revokeObjectURL(url);
     };
 
-    /** The filtered guests as plain text, ready to paste into WhatsApp or a sheet: "Name – email" per line. */
+    /** The filtered guests as plain text, ready to paste into WhatsApp or a sheet: "Name – phone number" per line. */
     const listText = () =>
         [
             `${eventTitle}${pickedSummary ? ` (${pickedSummary})` : ""} – ${filteredAttendees.length} ${filteredAttendees.length === 1 ? "guest" : "guests"}`,
-            ...filteredAttendees.map((a) => `${`${a.first_name} ${a.last_name}`.trim()} – ${a.email}`),
+            ...filteredAttendees.map((a) => `${`${a.first_name} ${a.last_name}`.trim()} – ${a.contact || "no number"}`),
         ].join("\n");
 
     /** Just the numbers: guests per region (over the whole list, whatever is picked) and the total, for when the names aren't needed. */

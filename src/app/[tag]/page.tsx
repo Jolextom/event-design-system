@@ -41,6 +41,8 @@ export default function RegistrationPage() {
     const [conductAccepted, setConductAccepted] = useState(false);
     const searchParams = useSearchParams();
     const referralCode = searchParams.get("ref");
+    /** A private ticket's own link (?ticket=<id>) opens the page with just that ticket. */
+    const privateTicketId = searchParams.get("ticket");
 
     // --- State ---
     const [loading, setLoading] = useState(true);
@@ -168,10 +170,13 @@ export default function RegistrationPage() {
                 if (data) {
                     setEvent(data);
                     const sortedPasses = (data.passes || []).sort((a: any, b: any) => (a.display_order || 0) - (b.display_order || 0));
-                    setPasses(sortedPasses);
+                    // Private tickets (hidden) are not listed; they open only through their own link, and then show alone.
+                    const viaLink = privateTicketId ? sortedPasses.find((p: any) => p.id === privateTicketId && p.is_hidden) : undefined;
+                    const listed = viaLink ? [viaLink] : sortedPasses.filter((p: any) => !p.is_hidden);
+                    setPasses(listed);
 
-                    if (sortedPasses.length > 0) {
-                        setSelectedTicket(sortedPasses[0].id);
+                    if (listed.length > 0) {
+                        setSelectedTicket(listed[0].id);
                     }
 
                     const sortedQuestions = (data.questions || [])
@@ -191,7 +196,7 @@ export default function RegistrationPage() {
         };
 
         fetchData();
-    }, [tag]);
+    }, [tag, privateTicketId]);
 
     // Keep the "only N left" numbers live while the page is open (and when the tab comes back into view),
     // so a buyer sees the count drop instead of a stale number. Only for events that show the meter.

@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminClient } from "@/lib/apiV1";
 import { isLimited, rateLimit } from "@/lib/rateLimit";
 import { buildReport, matchFilterQuestionIds } from "@/lib/eventReport";
-import { reportFiltersForTag } from "@/app/[tag]/theme";
+import { reportContactForTag, reportFiltersForTag } from "@/app/[tag]/theme";
 
 /**
  * POST /api/v1/events/[tag]/collaborator-registrants
@@ -84,9 +84,11 @@ export async function POST(
         // The answers the report may be filtered by (e.g. Region), and ONLY those: a collaborator never receives the rest of
         // what a guest typed (phone numbers, allergies...). Which questions count is set per event in the page theme.
         const filterDefs = reportFiltersForTag(tag);
+        const contactWord = reportContactForTag(tag);
         const filterByAttendee = new Map<string, Record<string, string>>();
+        const contactByAttendee = new Map<string, string>();
         const filterLabels: string[] = [];
-        if (filterDefs.length > 0) {
+        if (filterDefs.length > 0 || contactWord) {
             const { data: questions } = await supabase.from("questions").select("id, title").eq("event_id", event.id);
             const labelOfQuestion = new Map<string, string>();
             for (const def of filterDefs) {
@@ -95,19 +97,25 @@ export async function POST(
                 if (ids.length > 0 && !filterLabels.includes(def.label)) filterLabels.push(def.label);
                 ids.forEach((id) => labelOfQuestion.set(id, def.label));
             }
-            if (labelOfQuestion.size > 0) {
+            const contactIds = new Set(contactWord ? matchFilterQuestionIds((questions ?? []) as { id: string; title: string }[], contactWord) : []);
+            if (labelOfQuestion.size > 0 || contactIds.size > 0) {
                 const wanted = new Set(attendeesData?.map((a) => a.id) ?? []);
                 // The database hands back at most ~1000 rows at a time: read the answers page by page.
                 for (let from = 0; ; from += 1000) {
                     const { data: rows, error: ansErr } = await supabase
                         .from("answers")
                         .select("attendee_id, question_id, answer_text")
-                        .in("question_id", [...labelOfQuestion.keys()])
+                        .in("question_id", [...labelOfQuestion.keys(), ...contactIds])
                         .order("attendee_id", { ascending: true })
                         .range(from, from + 999);
                     if (ansErr) { console.error("collaborator-registrants: filter answers failed:", ansErr); break; }
                     for (const r of rows ?? []) {
                         if (!wanted.has(r.attendee_id)) continue;
+                        if (contactIds.has(r.question_id)) {
+                            const number = String(r.answer_text ?? "").trim();
+                            if (number) contactByAttendee.set(r.attendee_id, number);
+                            continue;
+                        }
                         const label = labelOfQuestion.get(r.question_id);
                         if (!label) continue;
                         const bucket = filterByAttendee.get(r.attendee_id) ?? {};
@@ -123,6 +131,7 @@ export async function POST(
             ...a,
             isMine: a.referred_by_collaborator_id === collaborator.id,
             filters: filterByAttendee.get(a.id) ?? {},
+            contact: contactByAttendee.get(a.id) ?? "",
         }));
 
         // Totals and "started but hasn't paid yet" are event-wide, so only the full-list view gets them

@@ -335,3 +335,11 @@ The collaborator page (the link + access code you share) now has a **Filter by r
 - Which question is used is set per event in `src/app/[tag]/theme.ts` (`reportFilters`: a label + a word the question's wording contains). Main Character Fest uses `Region`. Only those answers reach the shared page: phone numbers, allergies and everything else stay private. Add another entry (e.g. Gender) to offer another filter.
 - Region is a free-text question, so people type it differently. Spellings that differ only by capital letters or spaces are merged; "Mainland" vs "Lagos Mainland" can't be. If you want tidy groups, change the live Region question to a dropdown of your regions in the dashboard: guests who already registered keep what they typed.
 The shared page also shows a big **"N guests"** line for whatever is picked, and **Copy counts only** copies just the numbers (`Lagos Mainland: 12`, `Abuja: 4`, total) without any names.
+
+### Copy guests now copies "Name – phone number"
+On the shared guest-list page, **Copy N guests** now copies `Name – phone number` per line (a guest with no number shows "no number"). The phone question is found by the word "phone" in its wording (`reportContact` in `src/app/[tag]/theme.ts`). Remove that line from the theme to stop sharing numbers. **Anyone who has the access code can see these numbers**, so share the code only with people who should have them.
+
+## Private (invite-link-only) tickets, e.g. free tickets handed out in person
+In the dashboard: Ticketing → Create Ticket (or the settings icon on an existing one) → tick **Private ticket**. A private ticket is not listed on the public event page. On its row in Ticketing click **Copy private link** and give that link (`/main-character-fest?ticket=<id>`) to the people who should have it. Opening it shows the normal registration form with only that ticket; the guests then appear in the registry and the shared guest list like everyone else.
+- For people to get it free: tick **Free** too. Set **Total Capacity** to the number of tickets you gave out (e.g. 6): the link stops working for new people once they're all taken.
+- The link is a hard-to-guess address, not a password: anyone you forward it to can use it until the tickets run out.
