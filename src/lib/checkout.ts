@@ -322,5 +322,14 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
         throw err;
     }
 
+    // fulfillOrder skips a guest it couldn't save instead of failing; if a code was used and nobody was saved, give the code back.
+    if (codeRow) {
+        const { count } = await supabase.from("attendees").select("id", { count: "exact", head: true }).eq("order_id", order.id);
+        if (!count) {
+            await giveCodeBack();
+            return fail(500, "We couldn't complete your registration. Your code has not been used: please try again.");
+        }
+    }
+
     return { ok: true, status: "registered", orderRef };
 }
