@@ -27,22 +27,36 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
         else { setError(r.error); setSql(r.sql ?? null); if (r.sql) setCodes([]); }
     };
 
+    /** A failed request (offline, or this page is from an older version of the site) must show a message, not spin forever. */
+    const failed = useCallback((err: unknown) => {
+        console.error("ticket codes request failed:", err);
+        setError("Couldn't reach the server. If you just updated the site, reload this page (Ctrl+Shift+R) and try again.");
+        setCodes((c) => c ?? []);
+    }, []);
+
     const load = useCallback(async () => {
         if (!eventId) return;
-        apply(await listTicketCodesAction({ accessToken: await getAccessToken(), eventId }));
-    }, [eventId]);
+        try { apply(await listTicketCodesAction({ accessToken: await getAccessToken(), eventId })); }
+        catch (err) { failed(err); }
+    }, [eventId, failed]);
     useEffect(() => { load(); }, [load]);
 
     const create = async () => {
         if (!eventId || !passId) return;
         setBusy(true);
-        apply(await createTicketCodesAction({ accessToken: await getAccessToken(), eventId, passId, count: Number(count), note }));
-        setNote("");
-        setBusy(false);
+        try {
+            apply(await createTicketCodesAction({ accessToken: await getAccessToken(), eventId, passId, count: Number(count), note }));
+            setNote("");
+        } catch (err) {
+            failed(err);
+        } finally {
+            setBusy(false);
+        }
     };
     const remove = async (id: string) => {
         if (!eventId || !window.confirm("Delete this code? Anyone holding it won't be able to use it.")) return;
-        apply(await deleteTicketCodeAction({ accessToken: await getAccessToken(), eventId, codeId: id }));
+        try { apply(await deleteTicketCodeAction({ accessToken: await getAccessToken(), eventId, codeId: id })); }
+        catch (err) { failed(err); }
     };
     const copy = async (key: string, text: string) => {
         try { await navigator.clipboard.writeText(text); } catch { window.prompt("Copy this:", text); }
