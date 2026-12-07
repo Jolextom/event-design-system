@@ -812,6 +812,7 @@ function AppContainer({ initialEvent }: { initialEvent: Event | null }) {
                                                     loading={loadingPasses}
                                                     error={passesError}
                                                     eventId={event?.id ?? null}
+                                                    eventTag={tag}
                                                     onPassCreated={refetchPasses}
                                                     onPassUpdated={refetchPasses}
                                                     onQuestionCreated={refetchQuestions}

@@ -20,6 +20,8 @@ export interface CollaboratorAttendeeRow {
     order?: unknown;
     /** Answers the shared report can filter by, e.g. { Region: "Lagos Mainland" }. */
     filters?: Record<string, string>;
+    /** The guest's phone number, when this event shares it with the report. */
+    contact?: string;
 }
 
 interface CollaboratorRegistryTableProps {

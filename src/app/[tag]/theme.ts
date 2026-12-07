@@ -59,6 +59,11 @@ export interface PageTheme {
      * (phone number, allergies...) is exposed there. Omit for no filters.
      */
     reportFilters?: { label: string; questionContains: string }[];
+    /**
+     * The question whose answer is the guest's phone number, so the shared report can copy "Name – number". Whoever holds the
+     * access code can see these numbers, so set it only when the people you share the link with should have them.
+     */
+    reportContact?: { questionContains: string };
     /** Show a live "only N left" meter under limited tickets of this kind (real numbers only). Omit for none. */
     stockMeter?: StockMeterConfig;
     /**
@@ -149,6 +154,7 @@ const MAIN_CHARACTER_FEST: PageTheme = {
     },
     stockMeter: { passType: "group", singular: "group", plural: "groups" },
     reportFilters: [{ label: "Region", questionContains: "region" }],
+    reportContact: { questionContains: "phone" },
     colorScheme: "dark",
     allowInvites: false,
     community: {
@@ -228,6 +234,11 @@ export function communityForTag(tag?: string | null): CommunityLink | undefined 
 /** Can the buyer of a group ticket invite the others to fill in their own details? (False for events that want everyone filled in at checkout.) */
 export function invitesAllowedForTag(tag?: string | null): boolean {
     return resolveTheme(tag).allowInvites !== false;
+}
+
+/** The word that identifies the phone-number question for this event's shared report, if it shares numbers. */
+export function reportContactForTag(tag?: string | null): string | undefined {
+    return resolveTheme(tag).reportContact?.questionContains;
 }
 
 /** The questions the shared guest-list report can be filtered by for this event (none for events without a setup). */

@@ -18,6 +18,8 @@ interface TicketingViewProps {
     loading: boolean;
     error: string | null;
     eventId: string | null;
+    /** The event's address, to build a private ticket's link. */
+    eventTag?: string | null;
     onPassCreated: () => void;
     onPassUpdated: () => void;
     onQuestionCreated: () => void;
@@ -62,6 +64,7 @@ export function TicketingView({
     loading, 
     error, 
     eventId, 
+    eventTag = null,
     onPassCreated, 
     onPassUpdated,
     onQuestionCreated,
@@ -75,6 +78,15 @@ export function TicketingView({
     const [deletePassTitle, setDeletePassTitle] = useState<string>("");
     const [isDeleting, setIsDeleting] = useState(false);
     const [editingPassId, setEditingPassId] = useState<string | null>(null);
+    const [copiedPassId, setCopiedPassId] = useState<string | null>(null);
+    /** A private ticket is hidden from the public page; this is the link that opens the page with just that ticket. */
+    const copyPrivateLink = async (passId: string) => {
+        const link = `${window.location.origin}/${eventTag}?ticket=${passId}`;
+        try { await navigator.clipboard.writeText(link); }
+        catch { window.prompt("Copy this link:", link); }
+        setCopiedPassId(passId);
+        setTimeout(() => setCopiedPassId(null), 2000);
+    };
     const [activeTab, setActiveTab] = useState<'tickets' | 'logic' | 'payments'>('tickets');
 
     // Delete pass handler
@@ -268,6 +280,19 @@ export function TicketingView({
                                                             <span className="text-[10px] font-black uppercase tracking-widest text-gray-400 flex items-center gap-1.5">
                                                                 <Users className="w-3 h-3" /> {sold}/{capacity} Sold
                                                             </span>
+                                                            {pass.is_hidden && eventTag && (
+                                                                <>
+                                                                    <div className="w-1 h-1 bg-gray-200 rounded-full" />
+                                                                    <span className="text-[10px] font-black uppercase tracking-widest text-purple-500">Private</span>
+                                                                    <button
+                                                                        type="button"
+                                                                        onClick={() => copyPrivateLink(pass.id)}
+                                                                        className="rounded-md border border-purple-100 bg-purple-50 px-2 py-0.5 text-[10px] font-black uppercase tracking-widest text-purple-600 hover:bg-purple-100"
+                                                                    >
+                                                                        {copiedPassId === pass.id ? "Link copied" : "Copy private link"}
+                                                                    </button>
+                                                                </>
+                                                            )}
                                                             {pass.show_for_option_id && (
                                                                 <>
                                                                     <div className="w-1 h-1 bg-gray-200 rounded-full" />
@@ -284,15 +309,15 @@ export function TicketingView({
                                                     <div className="flex flex-col items-end gap-1.5">
                                                         <div className="flex items-center gap-2">
                                                             <span className="text-[9px] font-black uppercase tracking-widest text-gray-400">
-                                                                {status === "active" ? "Active" : "Paused"}
+                                                                {pass.is_hidden ? "Private" : "Active"}
                                                             </span>
                                                             <div
                                                                 className={cn(
                                                                     "w-8 h-4.5 rounded-full p-0.5 cursor-pointer transition-all duration-300 shadow-inner",
-                                                                    status === "active" ? "bg-green-500" : "bg-gray-200"
+                                                                    status === "active" ? "bg-green-500" : "bg-purple-400"
                                                                 )}
                                                             >
-                                                                <div className={cn("w-3.5 h-3.5 bg-white rounded-full transition-all shadow-md", status === "active" ? "translate-x-3" : "translate-x-0")} />
+                                                                <div className={cn("w-3.5 h-3.5 bg-white rounded-full transition-all shadow-md", status === "active" ? "translate-x-3" : "translate-x-3")} />
                                                             </div>
                                                         </div>
                                                         <div className="w-24 h-1 bg-gray-100 rounded-full overflow-hidden">

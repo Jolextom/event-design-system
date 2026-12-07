@@ -20,6 +20,7 @@ export function EditPassModal({ isOpen, onClose, pass, onPassUpdated }: EditPass
     const [title, setTitle] = useState(pass.title);
     const [description, setDescription] = useState(pass.description || "");
     const [isFree, setIsFree] = useState(pass.is_free);
+    const [isHidden, setIsHidden] = useState(!!pass.is_hidden);
     const [price, setPrice] = useState(pass.price?.toString() || "0");
     const [quantity, setQuantity] = useState(pass.quantity_available.toString());
     const [groupSize, setGroupSize] = useState(pass.group_size?.toString() || "2");
@@ -39,6 +40,7 @@ export function EditPassModal({ isOpen, onClose, pass, onPassUpdated }: EditPass
         setTitle(pass.title);
         setDescription(pass.description || "");
         setIsFree(pass.is_free);
+        setIsHidden(!!pass.is_hidden);
         setPrice(pass.price?.toString() || "0");
         setQuantity(pass.quantity_available.toString());
         setGroupSize(pass.group_size?.toString() || "2");
@@ -99,6 +101,7 @@ export function EditPassModal({ isOpen, onClose, pass, onPassUpdated }: EditPass
                 description: description.trim() || null,
                 price: isFree ? 0 : parseFloat(price) || 0,
                 is_free: isFree,
+                ...(isHidden !== !!pass.is_hidden && { is_hidden: isHidden }),
                 type,
                 quantity_available: parseInt(quantity),
                 max_per_person: type === "individual" ? 1 : null,
@@ -280,6 +283,26 @@ export function EditPassModal({ isOpen, onClose, pass, onPassUpdated }: EditPass
                                             </div>
                                         )}
                                     </div>
+                                </div>
+
+                                {/* Private: hidden from the public page, reachable only through its own link */}
+                                <div className="space-y-2">
+                                    <button
+                                        type="button"
+                                        onClick={() => setIsHidden(!isHidden)}
+                                        className={cn(
+                                            "flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition-all",
+                                            isHidden ? "bg-purple-50 border-purple-200" : "bg-gray-50 border-gray-100"
+                                        )}
+                                    >
+                                        <div className={cn("mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-md border-2", isHidden ? "bg-purple-500 border-purple-500" : "border-gray-300")}>
+                                            {isHidden && <span className="text-white text-[10px]">✓</span>}
+                                        </div>
+                                        <span>
+                                            <span className="block text-xs font-black uppercase tracking-wider text-gray-700">Private ticket</span>
+                                            <span className="block text-xs font-bold text-gray-400">Not shown on the public page. Only people you send its link to can register for it (for example free tickets you hand out).</span>
+                                        </span>
+                                    </button>
                                 </div>
 
                                 {/* Quantity & Type-specific */}
