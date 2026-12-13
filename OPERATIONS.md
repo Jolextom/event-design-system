@@ -354,3 +354,6 @@ For tickets you hand out (free tickets at an orientation, sponsors, speakers...)
 
 ## When the promo ticket ends (sale end date passes, or it sells out)
 Nothing needs to be done by hand. At the end time: the ticket shows "Ended" and is greyed out and can't be bought (the server refuses it too); the "Only N left" line goes; the page opens already on the ticket that is still available (not on the ended one); and the "Group of 3 is 50% off" sentence is dropped from the link preview and search description (chat apps keep an old preview for a while; share the link with `?v=2` to force a fresh one). To **extend** the promo instead, clear or move its end date: `update passes set sales_end_at = null where id = '<ticket id>';`.
+
+## Countdown on a ticket that is about to end
+A ticket with an end date (`passes.sales_end_at`, e.g. the Group of 3 promo) shows a live **"Ends in 5h 20m 12s"** on the event page during its last 3 days (earlier than that it shows the plain "Ends <date>"). At zero it switches to "Ended" by itself and the page moves to the ticket that is still available. Nothing to configure: it follows the ticket's end date.
