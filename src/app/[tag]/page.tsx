@@ -20,11 +20,13 @@ import {
 import { cn } from "@/lib/utils";
 import { Event, Pass, Question } from "../events/[tag]/types";
 import { computeCharge } from "@/lib/fees";
-import { firstBuyablePassId, passSaleState, registrationClosed } from "@/lib/sales";
+import { firstBuyablePassId, passBuyable, passSaleState, registrationClosed } from "@/lib/sales";
 import { submitRegistration } from "./actions";
 import { openPaystackPopup } from "@/lib/paystackPopup";
 import { stockMeter } from "@/lib/stockMeter";
 import { StockMeter } from "./StockMeter";
+import { Countdown } from "./Countdown";
+import { showCountdown } from "@/lib/countdown";
 import { invitesAllowedForTag, resolveTheme, themeStyle } from "./theme";
 import { QuestionField } from "./QuestionField";
 import { inter, sora, display } from "./fonts";
@@ -280,6 +282,14 @@ export default function RegistrationPage() {
         if (codeFromLink && allPasses.length > 0 && !appliedCode) applyCode(codeFromLink);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [codeFromLink, allPasses]);
+
+    // A ticket's countdown reached zero: redraw so it shows "Ended", and move off it if it was the selected one.
+    const [, setClockTick] = useState(0);
+    const onTicketEnded = () => {
+        setClockTick((n) => n + 1);
+        const next = firstBuyablePassId(passes);
+        if (next) setSelectedTicket((cur) => (passes.find((p) => p.id === cur && passBuyable(p)) ? cur : next));
+    };
 
     // --- Helpers ---
     const currentTicket = passes.find(t => t.id === selectedTicket);
@@ -652,7 +662,11 @@ export default function RegistrationPage() {
                                     </div>
                                     {ticket.description && <div className={cn("text-sm", muted)}>{ticket.description}</div>}
                                     {!unavailable && ticket.sales_end_at && (
-                                        <div className="text-sm font-medium text-[color:var(--pg-accent)]">Ends {whenLabel(ticket.sales_end_at)}</div>
+                                        showCountdown(ticket.sales_end_at) ? (
+                                            <Countdown endsAt={ticket.sales_end_at} onDone={onTicketEnded} className="text-sm font-medium text-[color:var(--pg-accent)]" />
+                                        ) : (
+                                            <div className="text-sm font-medium text-[color:var(--pg-accent)]">Ends {whenLabel(ticket.sales_end_at)}</div>
+                                        )
                                     )}
                                     {!unavailable && meterCfg && (meterCfg.passType === "all" || meterCfg.passType === ticket.type) && (() => {
                                         const meter = stockMeter(ticket, meterCfg);
