@@ -34,3 +34,22 @@ export function registrationClosed(
     const closes = ms(event.registration_closes_at);
     return closes !== null && now.getTime() >= closes;
 }
+
+/** Can this ticket be bought right now: on sale, and not sold out? */
+export function passBuyable(
+    pass: { quantity_available?: number | null; quantity_sold?: number | null; sales_start_at?: string | null; sales_end_at?: string | null },
+    now: Date = new Date()
+): boolean {
+    return Number(pass.quantity_available ?? 0) - Number(pass.quantity_sold ?? 0) > 0 && passSaleState(pass, now) === "open";
+}
+
+/**
+ * The ticket to pre-select: the first one that can actually be bought (so when a promo ticket ends or sells out, the page
+ * opens on the ticket that is still available), or the first one if none can.
+ */
+export function firstBuyablePassId<T extends { id: string; quantity_available?: number | null; quantity_sold?: number | null; sales_start_at?: string | null; sales_end_at?: string | null }>(
+    passes: T[],
+    now: Date = new Date()
+): string | null {
+    return (passes.find((p) => passBuyable(p, now)) ?? passes[0])?.id ?? null;
+}

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { adminClient } from "@/lib/apiV1";
 import { metaForTag } from "./theme";
+import { passBuyable } from "@/lib/sales";
 
 /**
  * The browser tab title and the preview shown when an event link is shared (WhatsApp, X, search).
@@ -11,14 +12,15 @@ async function eventFacts(tag: string): Promise<{ image: string | null; groupInS
     try {
         const lookup = adminClient()
             .from("events")
-            .select("image, passes(type, quantity_available, quantity_sold)")
+            .select("image, passes(*)")
             .eq("tag", tag)
             .maybeSingle();
         const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000));
         const res = await Promise.race([lookup, timeout]);
-        const row = (res as { data?: { image?: string | null; passes?: { type?: string; quantity_available?: number | null; quantity_sold?: number | null }[] } } | null)?.data;
+        const row = (res as { data?: { image?: string | null; passes?: { type?: string; quantity_available?: number | null; quantity_sold?: number | null; sales_start_at?: string | null; sales_end_at?: string | null }[] } } | null)?.data;
         const image = row?.image;
-        const groupInStock = (row?.passes ?? []).some((p) => p.type === "group" && Number(p.quantity_available ?? 0) - Number(p.quantity_sold ?? 0) > 0);
+        // "In stock" means it can be bought now: still on sale (its end date hasn't passed) and not sold out.
+        const groupInStock = (row?.passes ?? []).some((p) => p.type === "group" && passBuyable(p));
         return { image: typeof image === "string" && /^https?:\/\//.test(image) ? image : null, groupInStock };
     } catch {
         return { image: null, groupInStock: false }; // no image / no promo line in the preview is better than no page
@@ -30,7 +32,7 @@ export async function generateMetadata({ params }: { params: Promise<{ tag: stri
     const meta = metaForTag(tag);
     if (!meta) return {};
     const { image, groupInStock } = await eventFacts(tag);
-    // The promo line is only added while a group ticket still has stock, so a preview never advertises a sold-out deal.
+    // The promo line is only added while a group ticket can still be bought (on sale and in stock), so a preview never advertises an ended or sold-out deal.
     // (Chat apps keep a preview for hours to days, so the wording says "while stock lasts" and never a live number.)
     const description = groupInStock && meta.promoLine ? `${meta.description} ${meta.promoLine}` : meta.description;
     return {
