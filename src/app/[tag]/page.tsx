@@ -20,7 +20,7 @@ import {
 import { cn } from "@/lib/utils";
 import { Event, Pass, Question } from "../events/[tag]/types";
 import { computeCharge } from "@/lib/fees";
-import { passSaleState, registrationClosed } from "@/lib/sales";
+import { firstBuyablePassId, passSaleState, registrationClosed } from "@/lib/sales";
 import { submitRegistration } from "./actions";
 import { openPaystackPopup } from "@/lib/paystackPopup";
 import { stockMeter } from "@/lib/stockMeter";
@@ -184,7 +184,7 @@ export default function RegistrationPage() {
                     setPasses(listed);
 
                     if (listed.length > 0) {
-                        setSelectedTicket(listed[0].id);
+                        setSelectedTicket(firstBuyablePassId(listed) ?? listed[0].id);
                     }
 
                     const sortedQuestions = (data.questions || [])
@@ -272,7 +272,7 @@ export default function RegistrationPage() {
         setAppliedCode(null);
         const listed = allPasses.filter((p) => !p.is_hidden);
         setPasses(listed);
-        if (listed.length > 0) setSelectedTicket(listed[0].id);
+        if (listed.length > 0) setSelectedTicket(firstBuyablePassId(listed) ?? listed[0].id);
     };
     // A link like /main-character-fest?code=K7P2-9QXM applies the code by itself.
     const codeFromLink = searchParams.get("code");
