@@ -358,15 +358,12 @@ Nothing needs to be done by hand. At the end time: the ticket shows "Ended" and 
 ## Countdown on a ticket that is about to end
 A ticket with an end date (`passes.sales_end_at`, e.g. the Group of 3 promo) shows a live **"Ends in 5h 20m 12s"** on the event page during its last 3 days (earlier than that it shows the plain "Ends <date>"). At zero it switches to "Ended" by itself and the page moves to the ticket that is still available. Nothing to configure: it follows the ticket's end date.
 
-## Forgot password (organiser sign-in)
-The sign-in page (`/auth`) has **Forgot password?**: enter your email and a reset link is emailed. The link opens `/auth/reset`, where you choose a new password (same rules as Change password: 10+ characters, not an easy one), and every other device is signed out. The message is the same whether or not the email has an account, the button waits 60 seconds before sending again, and five wrong passwords in a row pause the sign-in form for a minute. Attendees never sign in, so none of this touches registration or payment.
+## Organiser sign-in: no sign-up, no "forgot password" (owner manages accounts)
+The sign-in page (`/auth`) only signs in. There is no "Create account" and no "Forgot password" button, so strangers can't make accounts and nobody can trigger reset emails. Five wrong passwords in a row pause the form for a minute (a small brake in the browser; Supabase's own server-side limits are the real protection). Attendees never sign in: registration and payment don't use this page or Supabase accounts.
 
-**One-time Supabase setup (needed for the email link to work):**
-1. Supabase → Authentication → **URL Configuration**: set **Site URL** to your live site (e.g. `https://your-domain`), and under **Redirect URLs** add `https://your-domain/auth/reset`. Without this the email link goes to the wrong place.
-2. Supabase → Authentication → **Emails**: the default mail sender is limited to a few emails an hour. For reliable delivery set **SMTP** (Authentication → Emails → SMTP Settings) to Resend: host `smtp.resend.com`, port `465`, username `resend`, password = a Resend API key, sender = an address on your verified domain.
-3. Recommended: Authentication → **Sign In / Providers** → turn **off** "Allow new users to sign up" once your organiser accounts exist (attendee registration does not use Supabase accounts).
-
-**Locked out right now (no email yet)?** In the Supabase SQL editor, set a temporary password, sign in, then use Settings → Change password:
+- **Turn off public sign-ups in Supabase (one time, important):** Authentication → Sign In / Providers → switch **off** "Allow new users to sign up". The sign-up button being gone from the page is not enough on its own: the sign-up call can still be sent straight to Supabase until this is off.
+- **Add an organiser:** Supabase → Authentication → Users → **Add user** (email + password, tick "Auto Confirm User"). They can change the password themselves in Settings → Change password.
+- **Lost password:** run this in the Supabase SQL editor, sign in with the temporary password, then change it in Settings → Change password (never reuse the temporary one):
 ```sql
 update auth.users
 set encrypted_password = crypt('Temp-Password-Change-Me-2026', gen_salt('bf'))
