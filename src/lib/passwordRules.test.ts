@@ -53,3 +53,11 @@ test("strength meter: short/common is lowest, longer mixed passphrases score hig
     const strong = passwordStrength("Purple-Mango-Staircase-42!");
     assert.ok(fair.score >= 1 && strong.score > fair.score, JSON.stringify({ fair, strong }));
 });
+
+test("a reset-link screen has no current password to ask for, but the other rules still apply", async () => {
+    const { checkNewPassword } = await import("./passwordRules.ts");
+    assert.equal(checkNewPassword({ current: "", next: "correct horse battery", confirm: "correct horse battery", requireCurrent: false }).ok, true);
+    assert.equal(checkNewPassword({ current: "", next: "correct horse battery", confirm: "correct horse battery" }).ok, false, "the change-password screen still needs the current one");
+    assert.equal(checkNewPassword({ current: "", next: "password123", confirm: "password123", requireCurrent: false }).ok, false);
+    assert.equal(checkNewPassword({ current: "", next: "correct horse battery", confirm: "different", requireCurrent: false }).ok, false);
+});
