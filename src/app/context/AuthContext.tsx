@@ -6,7 +6,6 @@ import { supabase } from "@/lib/supabaseClient";
 interface AuthContextType {
     user: any;
     loading: boolean;
-    signUp: (email: string, password: string) => Promise<any>;
     signIn: (email: string, password: string) => Promise<any>;
     signOut: () => Promise<void>;
 }
@@ -30,13 +29,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         };
     }, []);
 
-    const signUp = async (email: string, password: string) => {
-        setLoading(true);
-        const { data, error } = await supabase.auth.signUp({ email, password });
-        setLoading(false);
-        return { data, error };
-    };
-
     const signIn = async (email: string, password: string) => {
         setLoading(true);
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
@@ -51,7 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     return (
-        <AuthContext.Provider value={{ user, loading, signUp, signIn, signOut }}>
+        <AuthContext.Provider value={{ user, loading, signIn, signOut }}>
             {children}
         </AuthContext.Provider>
     );

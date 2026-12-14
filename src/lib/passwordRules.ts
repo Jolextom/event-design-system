@@ -41,7 +41,7 @@ export interface PasswordCheck {
     problems: string[];
 }
 
-export function checkNewPassword(input: { current: string; next: string; confirm: string; email?: string | null; /** false for a reset-link screen, where there is no current password to ask for */ requireCurrent?: boolean }): PasswordCheck {
+export function checkNewPassword(input: { current: string; next: string; confirm: string; email?: string | null }): PasswordCheck {
     const { current, next, confirm } = input;
     const problems: string[] = [];
     if (next.length > 0) {
@@ -53,7 +53,7 @@ export function checkNewPassword(input: { current: string; next: string; confirm
     }
     if (confirm.length > 0 && confirm !== next) problems.push("The two new passwords don't match.");
     // "ok" also needs everything filled in
-    const complete = (input.requireCurrent === false || current.length > 0) && next.length > 0 && confirm.length > 0;
+    const complete = current.length > 0 && next.length > 0 && confirm.length > 0;
     return { ok: complete && problems.length === 0, problems };
 }
 

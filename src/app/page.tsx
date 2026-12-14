@@ -67,7 +67,7 @@ export default function Home() {
             </div>
             <div className="flex items-center gap-4">
               <a href="/auth" className="btn btn-secondary">Sign In</a>
-              <a href="/auth" className="btn btn-primary">Get Started</a>
+              <a href="/auth" className="btn btn-primary">Organiser Sign In</a>
             </div>
           </nav>
 
@@ -112,7 +112,7 @@ export default function Home() {
               transition={{ duration: 0.5, delay: 0.3 }}
             >
               <a href="/auth" className="btn btn-primary text-base px-8 py-4 flex items-center gap-2">
-                Start Free Trial
+                Organiser Sign In
                 <ArrowRight className="w-5 h-5" />
               </a>
               <button className="btn btn-secondary text-base px-8 py-4">
