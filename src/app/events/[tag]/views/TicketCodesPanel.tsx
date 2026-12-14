@@ -66,7 +66,10 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
     const linkFor = (c: TicketCodeListItem) => `${window.location.origin}/${eventTag}?code=${c.code}`;
 
     const input = "w-full rounded-xl border border-gray-100 bg-gray-50 px-4 py-3 text-sm font-bold text-gray-900 focus:outline-none focus:ring-2 focus:ring-[var(--brand-blue)]/20";
-    const unused = (codes ?? []).filter((c) => c.state === "available").length;
+    const unusedCodes = (codes ?? []).filter((c) => c.state === "available");
+    const unused = unusedCodes.length;
+    // Only the codes still unused, one per line, oldest first (the list on screen is newest first).
+    const unusedOldestFirst = [...unusedCodes].reverse();
 
     return (
         <div className="space-y-6">
@@ -107,7 +110,21 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
                 <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin text-gray-300" /></div>
             ) : codes.length > 0 && (
                 <div className="space-y-2">
-                    <p className="text-xs font-black uppercase tracking-widest text-gray-400">{codes.length} codes · {unused} unused</p>
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="text-xs font-black uppercase tracking-widest text-gray-400">{codes.length} codes · {unused} unused</p>
+                        {unused > 0 && (
+                            <div className="flex flex-wrap gap-2">
+                                <button onClick={() => copy("all-codes", unusedOldestFirst.map((c) => c.code).join("\n"))} className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-black text-gray-700 hover:bg-gray-50">
+                                    {copied === "all-codes" ? <Check className="h-3 w-3 text-green-600" /> : <Copy className="h-3 w-3" />} {copied === "all-codes" ? "Copied" : `Copy all ${unused} unused codes`}
+                                </button>
+                                {eventTag && (
+                                    <button onClick={() => copy("all-links", unusedOldestFirst.map((c) => linkFor(c)).join("\n"))} className="flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-black text-gray-700 hover:bg-gray-50">
+                                        {copied === "all-links" ? <Check className="h-3 w-3 text-green-600" /> : <Link2 className="h-3 w-3" />} {copied === "all-links" ? "Copied" : `Copy all ${unused} unused links`}
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                    </div>
                     {codes.map((c) => (
                         <div key={c.id} className={cn("flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-white px-5 py-3", c.state === "available" ? "border-gray-100" : "border-gray-100 opacity-70")}>
                             <div>
