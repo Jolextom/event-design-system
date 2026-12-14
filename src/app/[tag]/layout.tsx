@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { adminClient } from "@/lib/apiV1";
 import { metaForTag } from "./theme";
-import { passBuyable } from "@/lib/sales";
+import { groupPromoOpen } from "@/lib/sales";
 
 /**
  * The browser tab title and the preview shown when an event link is shared (WhatsApp, X, search).
@@ -19,8 +19,8 @@ async function eventFacts(tag: string): Promise<{ image: string | null; groupInS
         const res = await Promise.race([lookup, timeout]);
         const row = (res as { data?: { image?: string | null; passes?: { type?: string; quantity_available?: number | null; quantity_sold?: number | null; sales_start_at?: string | null; sales_end_at?: string | null }[] } } | null)?.data;
         const image = row?.image;
-        // "In stock" means it can be bought now: still on sale (its end date hasn't passed) and not sold out.
-        const groupInStock = (row?.passes ?? []).some((p) => p.type === "group" && passBuyable(p));
+        // The promo is "in stock" while it can be bought now (still on sale, not sold out); the full-price group ticket that follows doesn't count.
+        const groupInStock = groupPromoOpen(row?.passes ?? []);
         return { image: typeof image === "string" && /^https?:\/\//.test(image) ? image : null, groupInStock };
     } catch {
         return { image: null, groupInStock: false }; // no image / no promo line in the preview is better than no page
