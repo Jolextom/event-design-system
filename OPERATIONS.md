@@ -377,10 +377,21 @@ server (no spaces, has an `@`, ends in `.com` / `.ng` etc.). If it looks like a 
 (`gnail.com`, `gmial.com`, `gmail.con`, `yaho.com`) the form asks "Did you mean …?" and the person taps *Yes, use this*
 or *No, mine is correct*. In the dashboard guest list, a saved address that looks wrong shows an amber **Check email** tag.
 
-**Fix one guest.** Dashboard → Registry → click the guest → pencil next to the email → type the correct address, leave
-*Resend* ticked → Save. It updates the address and sends the ticket again.
+**Email check (in the platform, no SQL).** Dashboard → Registry. A bar under the header says "N guests may not have
+received their ticket email" → *Review & fix*. Each row shows the reason (Bounced / Invalid address / Send failed /
+Possible typo / No email on record), the address it was saved as, and an editable box pre-filled with our best guess.
+Correct it → **Save & send ticket** (or **Resend ticket** if the address is right). The ticket goes out again and the row
+disappears. "This one is fine, hide it" hides a false alarm on that browser. Checked-in guests are never listed.
 
-**Find more (run in the Supabase SQL editor; these only read).** Replace the tag if needed.
+**Switch on bounce detection (one time).** Bounces are only known if Resend reports them back. In Resend → Webhooks → Add
+endpoint: `https://<your-site>/api/webhooks/resend`, events `email.delivered`, `email.bounced`, `email.complained`. Until that
+is done the Email check can still find invalid addresses and typos, and the panel shows the exact link to paste.
+It affects reporting only, never registration or payment.
+
+**Fix one guest by hand.** Registry → click the guest → pencil next to the email → Save (leave *Resend* ticked). The Email
+check uses the same code path; fixing a buyer's address also corrects their order's email.
+
+**Optional: the same lists as SQL (read-only).** Only needed if you want to look outside the dashboard. Replace the tag if needed.
 
 ```sql
 -- 1) Addresses that cannot work (space, no @, no dot/ending) or are a known provider typo

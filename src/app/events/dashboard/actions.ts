@@ -9,6 +9,9 @@ import { parseOptionalEmail, platformFrom } from "@/lib/platformEmail";
 import { SUPPORT_EMAIL_COLUMN_SQL } from "@/lib/supportEmail";
 import { explainEmailError } from "@/lib/emailTestHelp";
 import { deleteEvent, previewEventDelete, type EventDeletePreview } from "@/lib/eventDelete";
+import { cleanEmail, emailProblem } from "@/lib/emailCheck";
+import { bounceTrackingWorking, classifyEmailIssues, type DeliveryLite, type EmailIssue, type GuestLite } from "@/lib/emailIssues";
+import { resendGuestEmail } from "@/lib/guests";
 import { TICKET_CODES_SQL, codeState, formatCode, generateCodes, isMissingCodesTable, type CodeState, type TicketCodeRow } from "@/lib/ticketCodes";
 
 /**
@@ -200,4 +203,110 @@ export async function deleteTicketCodeAction(input: { accessToken: string; event
     const { error } = await adminClient().from("ticket_codes").delete().eq("id", input.codeId).eq("event_id", input.eventId);
     if (error) return isMissingCodesTable(error) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't delete: ${error.message}` };
     return listCodes(input.eventId);
+}
+
+
+// ---------------------------------------------------------------------------
+// Email check: guests who probably never got their ticket (bounced / failed / typo'd address),
+// fixing an address, and sending the ticket again. Organiser-only, like everything above.
+// ---------------------------------------------------------------------------
+
+export type EmailIssuesResponse =
+    | { ok: true; issues: EmailIssue[]; guestCount: number; trackingWorking: boolean }
+    | { ok: false; error: string };
+
+/** Every row of a (possibly >1000-row) query, one page at a time. */
+async function allRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>): Promise<T[]> {
+    const out: T[] = [];
+    for (let from = 0; from < 20000; from += 1000) {
+        const { data, error } = await page(from, from + 999);
+        if (error) throw new Error(error.message);
+        out.push(...(data ?? []));
+        if (!data || data.length < 1000) break;
+    }
+    return out;
+}
+
+export async function listEmailIssuesAction(input: { accessToken: string; eventId: string }): Promise<EmailIssuesResponse> {
+    const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    const db = adminClient();
+    try {
+        const guests = await allRows<GuestLite>((from, to) =>
+            db.from("attendees").select("id, first_name, last_name, email, email_status, check_in, created_at, pass_id").eq("event_id", input.eventId).order("created_at", { ascending: true }).range(from, to)
+        );
+        const deliveries = await allRows<DeliveryLite>((from, to) =>
+            db.from("email_deliveries").select("attendee_id, status, created_at, delivered_at, opened_at, clicked_at, bounced_at, bounce_reason").eq("event_id", input.eventId).order("created_at", { ascending: true }).range(from, to)
+        );
+        const { data: passes } = await db.from("passes").select("id, title").eq("event_id", input.eventId);
+        const passTitles = new Map<string, string>((passes ?? []).map((p: { id: string; title: string }) => [p.id, p.title]));
+        return {
+            ok: true,
+            issues: classifyEmailIssues({ guests, deliveries, passTitles }),
+            guestCount: guests.length,
+            trackingWorking: bounceTrackingWorking(deliveries),
+        };
+    } catch (err) {
+        console.error("listEmailIssuesAction failed:", err);
+        return { ok: false, error: "Couldn't check the emails just now. Please try again." };
+    }
+}
+
+export type FixEmailResponse = { ok: true; emailChanged: boolean; sent: boolean; note?: string } | { ok: false; error: string };
+
+/** The guest, only if they belong to this event (so an id from another event can never be touched). */
+async function guestOfEvent(eventId: string, attendeeId: unknown) {
+    if (typeof attendeeId !== "string" || !attendeeId) return null;
+    const { data } = await adminClient().from("attendees").select("id, event_id, order_id, email").eq("id", attendeeId).eq("event_id", eventId).maybeSingle();
+    return data as { id: string; event_id: string; order_id: string | null; email: string } | null;
+}
+
+/**
+ * Correct a guest's email and (optionally) send their ticket again to the new address. When the guest is the person who
+ * bought the order, the order's own email is corrected too, so their receipt and the group's "buyer" stay in step.
+ */
+export async function fixGuestEmailAction(input: { accessToken: string; eventId: string; attendeeId: string; email: string; resend?: boolean }): Promise<FixEmailResponse> {
+    const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    const rl = rateLimit(`fix-guest-email:${auth.userId}`, 60, 10 * 60 * 1000);
+    if (!rl.ok) return { ok: false, error: `Too many changes. Try again in ${rl.retryAfterSec}s.` };
+
+    const email = cleanEmail(input.email);
+    const problem = emailProblem(email);
+    if (problem) return { ok: false, error: problem };
+
+    const guest = await guestOfEvent(input.eventId, input.attendeeId);
+    if (!guest) return { ok: false, error: "That guest isn't part of this event." };
+
+    const db = adminClient();
+    const changed = guest.email.trim().toLowerCase() !== email;
+    if (changed) {
+        const { data: same } = await db.from("attendees").select("id, email").eq("event_id", input.eventId).ilike("email", email.replace(/[\\%_]/g, (c) => `\\${c}`));
+        if ((same ?? []).some((r: { id: string; email: string }) => r.id !== guest.id && r.email.trim().toLowerCase() === email)) {
+            return { ok: false, error: "That email is already used by another guest in this event." };
+        }
+        const { error } = await db.from("attendees").update({ email }).eq("id", guest.id).eq("event_id", input.eventId);
+        if (error) {
+            return { ok: false, error: error.code === "23505" ? "That email is already used by another guest in this event." : `Couldn't update the email: ${error.message}` };
+        }
+        if (guest.order_id) await db.from("orders_table").update({ email }).eq("id", guest.order_id).eq("email", guest.email);
+    }
+
+    if (!input.resend) return { ok: true, emailChanged: changed, sent: false };
+    const res = await resendGuestEmail({ attendeeId: guest.id, organiserUserId: auth.userId }, db);
+    return res.ok
+        ? { ok: true, emailChanged: changed, sent: true }
+        : { ok: true, emailChanged: changed, sent: false, note: changed ? `Email corrected, but the ticket wasn't sent: ${res.error}` : res.error };
+}
+
+/** Send a guest's ticket (or invite) again to the address they already have. */
+export async function resendGuestTicketAction(input: { accessToken: string; eventId: string; attendeeId: string }): Promise<FixEmailResponse> {
+    const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
+    if (!auth.ok) return { ok: false, error: auth.error };
+    const rl = rateLimit(`resend-guest:${auth.userId}`, 60, 10 * 60 * 1000);
+    if (!rl.ok) return { ok: false, error: `Too many sends. Try again in ${rl.retryAfterSec}s.` };
+    const guest = await guestOfEvent(input.eventId, input.attendeeId);
+    if (!guest) return { ok: false, error: "That guest isn't part of this event." };
+    const res = await resendGuestEmail({ attendeeId: guest.id, organiserUserId: auth.userId }, adminClient());
+    return res.ok ? { ok: true, emailChanged: false, sent: true } : { ok: false, error: res.error };
 }

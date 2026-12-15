@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { X, Loader2, Save, Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { createClient } from '@supabase/supabase-js';
+import { getAccessToken } from '@/lib/accessToken';
+import { fixGuestEmailAction } from '../../../dashboard/actions';
 import { emailProblem, suggestEmail } from '@/lib/emailCheck';
 
 interface EditEmailModalProps {
@@ -35,11 +36,6 @@ export function EditEmailModal({
         setSaving(true);
 
         try {
-            const supabase = createClient(
-                process.env.NEXT_PUBLIC_SUPABASE_URL!,
-                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-            );
-
             const cleanEmail = newEmail.trim().toLowerCase();
 
             const problem = emailProblem(cleanEmail);
@@ -48,52 +44,23 @@ export function EditEmailModal({
                 setSaving(false);
                 return;
             }
+            if (!attendee.event_id) throw new Error("This guest isn't linked to an event.");
 
-            // 1. Check if email already registered in THIS event
-            const { data: existing } = await supabase
-                .from('attendees')
-                .select('id')
-                .eq('event_id', attendee.event_id)
-                .ilike('email', cleanEmail)
-                .neq('id', attendee.id)
-                .maybeSingle();
-
-            if (existing) {
-                setError("This email address is already used by another guest in this event.");
-                setSaving(false);
+            // One safe server path (also used by the Email check): checks the duplicate, updates the guest
+            // AND their order's email, and sends the ticket again if asked.
+            const res = await fixGuestEmailAction({
+                accessToken: await getAccessToken(),
+                eventId: attendee.event_id,
+                attendeeId: attendee.id,
+                email: cleanEmail,
+                resend: shouldResend,
+            });
+            if (!res.ok) throw new Error(res.error);
+            onUpdate();
+            if (res.note) {
+                setError(res.note);
                 return;
             }
-
-            // 2. Update email in database
-            const { error: updateError } = await supabase
-                .from('attendees')
-                .update({ email: cleanEmail })
-                .eq('id', attendee.id);
-
-            if (updateError) throw updateError;
-
-            // 2. Resend invite if requested
-            if (shouldResend) {
-                // We'll need to fetch the event tag first to call the API
-                // Or we can just call the API and let it handle lookups if we modify it, 
-                // but currently it expects eventTag.
-                const { data: ev } = await supabase.from('events').select('tag').eq('id', attendee.event_id).single();
-                if (!ev?.tag) throw new Error("Could not find event tag");
-
-                const { data: sess } = await supabase.auth.getSession();
-                const res = await fetch('/api/send-invite', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sess.session?.access_token ?? ""}` },
-                    body: JSON.stringify({ attendeeId: attendee.id, eventTag: ev.tag })
-                });
-
-                if (!res.ok) {
-                    const j = await res.json().catch(() => ({}));
-                    throw new Error(j.error ? `Email updated, but: ${j.error}` : "Email updated but failed to resend invite");
-                }
-            }
-
-            onUpdate();
             onClose();
         } catch (err: any) {
             console.error(err);
