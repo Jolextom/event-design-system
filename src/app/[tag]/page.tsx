@@ -26,6 +26,8 @@ import { openPaystackPopup } from "@/lib/paystackPopup";
 import { stockMeter } from "@/lib/stockMeter";
 import { StockMeter } from "./StockMeter";
 import { Countdown } from "./Countdown";
+import { EmailHint } from "./EmailHint";
+import { cleanEmail, emailProblem, suggestEmail } from "@/lib/emailCheck";
 import { showCountdown } from "@/lib/countdown";
 import { invitesAllowedForTag, resolveTheme, themeStyle } from "./theme";
 import { QuestionField } from "./QuestionField";
@@ -41,6 +43,8 @@ export default function RegistrationPage() {
     const conduct = resolveTheme(tag).conduct;
     const meterCfg = resolveTheme(tag).stockMeter;
     const [conductAccepted, setConductAccepted] = useState(false);
+    // Emails the person confirmed are right even though they look like a typo (see EmailHint).
+    const [keptEmails, setKeptEmails] = useState<string[]>([]);
     const searchParams = useSearchParams();
     const referralCode = searchParams.get("ref");
     /** A private ticket's own link (?ticket=<id>) opens the page with just that ticket. */
@@ -383,10 +387,18 @@ export default function RegistrationPage() {
                 throw new Error("Email is required");
             }
 
-            // Basic email format check
-            const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-            if (primaryGuest.email && !emailRegex.test(primaryGuest.email)) {
-                throw new Error("Please enter a valid email address");
+            // Every guest's email must be usable, and obvious typos (gnail.com…) must be
+            // confirmed: a wrong address means the ticket never arrives.
+            for (let i = 0; i < guests.length; i++) {
+                const raw = guests[i].email;
+                if (!raw?.trim()) continue;
+                const who = i === 0 ? "Your email" : `Guest ${i + 1}'s email`;
+                const problem = emailProblem(raw);
+                if (problem) throw new Error(i === 0 ? problem : `${who}: ${problem}`);
+                const fix = suggestEmail(raw);
+                if (fix && !keptEmails.includes(cleanEmail(raw))) {
+                    throw new Error(`${who} looks like it has a typo. Did you mean ${fix}? Tap "Yes, use this" under the email box, or "No, mine is correct".`);
+                }
             }
 
             // Events that don't use invites need EVERY guest's details now (the server checks this too).
@@ -1023,6 +1035,16 @@ export default function RegistrationPage() {
                                                                 placeholder="jane@example.com"
                                                                 className={cn(inputCls, "h-11")}
                                                             />
+                                                            <EmailHint
+                                                                email={guest.email}
+                                                                kept={keptEmails.includes(cleanEmail(guest.email))}
+                                                                onUse={(fixed) => {
+                                                                    const newGuests = [...guests];
+                                                                    newGuests[index].email = fixed;
+                                                                    setGuests(newGuests);
+                                                                }}
+                                                                onKeep={() => setKeptEmails((k) => [...k, cleanEmail(guest.email)])}
+                                                            />
                                                         </div>
 
                                                         {/* Custom questions: the shared field renders every question type */}
@@ -1053,6 +1075,16 @@ export default function RegistrationPage() {
                                                         }}
                                                         placeholder="guest@example.com"
                                                         className={cn(inputCls, "h-11")}
+                                                    />
+                                                    <EmailHint
+                                                        email={guest.email}
+                                                        kept={keptEmails.includes(cleanEmail(guest.email))}
+                                                        onUse={(fixed) => {
+                                                            const newGuests = [...guests];
+                                                            newGuests[index].email = fixed;
+                                                            setGuests(newGuests);
+                                                        }}
+                                                        onKeep={() => setKeptEmails((k) => [...k, cleanEmail(guest.email)])}
                                                     />
                                                     <p className={cn("text-sm", muted)}>
                                                         We&apos;ll email them a link to complete their own registration.

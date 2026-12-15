@@ -4,6 +4,7 @@ import { adminClient } from "./apiV1";
 import { initializeTransaction } from "./paystack";
 import { fulfillOrder } from "./registrations";
 import { computeCharge } from "./fees";
+import { emailProblem } from "./emailCheck";
 import { passSaleState, registrationClosed } from "./sales";
 import { missingRequiredQuestion, type RuleQuestion } from "./answers";
 import { claimCode, codeProblem, lookupCode, releaseCode, type TicketCodeRow } from "./ticketCodes";
@@ -115,7 +116,9 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
     const primaryRaw = guests[0] || {};
     const primaryEmail = (primaryRaw.email || "").trim().toLowerCase();
     if (!primaryEmail) return fail(400, "Primary guest email is required");
-    if (!EMAIL_RE.test(primaryEmail)) return fail(400, "Please enter a valid email address");
+    if (!EMAIL_RE.test(primaryEmail) || emailProblem(primaryEmail)) {
+        return fail(400, emailProblem(primaryEmail) || "Please enter a valid email address");
+    }
     if (!(primaryRaw.firstName || "").trim()) return fail(400, "Primary guest first name is required");
 
     const primary = {
@@ -140,6 +143,13 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
             }))
             .filter((g) => g.email && (opts.lenientGuests || g.isInvite || g.firstName)),
     ];
+
+    // Every guest's email must be usable (group members used to skip this, so a
+    // typo meant the ticket never arrived).
+    for (let i = 1; i < finalGuests.length; i++) {
+        const problem = emailProblem(finalGuests[i].email);
+        if (problem) return fail(400, `Guest ${i + 1}: ${problem}`);
+    }
 
     const emails = finalGuests.map((g) => g.email);
     if (new Set(emails).size !== emails.length) return fail(400, "Each attendee must have a unique email address");

@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminClient } from "./apiV1";
 import { sendInviteEmail } from "./email";
+import { emailProblem } from "./emailCheck";
 import { resolveEventSender } from "./eventEmail";
 import { generateGoogleCalendarLink, generateOutlookLink } from "./calendar";
 import { missingRequiredQuestion, type RuleQuestion, type AnswerValue } from "./answers";
@@ -201,7 +202,7 @@ export async function addGroupMember(
     supabase: SupabaseClient = adminClient()
 ): Promise<GuestResult<{ attendee: Pick<AttendeeRow, "id" | "first_name" | "last_name" | "email" | "ref" | "email_status">; emailSent: boolean }>> {
     const email = (input.email || "").trim().toLowerCase();
-    if (!EMAIL_RE.test(email)) return fail(400, "Please enter a valid email address");
+    if (!EMAIL_RE.test(email) || emailProblem(email)) return fail(400, emailProblem(email) || "Please enter a valid email address");
     if (input.mode !== "fill" && input.mode !== "invite") return fail(400, "Invalid request");
 
     const { data: order } = await supabase
