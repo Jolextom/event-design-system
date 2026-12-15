@@ -2,7 +2,8 @@
 
 import React from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { Search, Clock, ShieldCheck, CheckCircle2, MoreHorizontal, User, Ticket, Users, Trash2, Calendar, Hash, Video } from "lucide-react";
+import { Search, Clock, ShieldCheck, CheckCircle2, MoreHorizontal, User, Ticket, Users, Trash2, Calendar, Hash, Video, AlertTriangle } from "lucide-react";
+import { emailWarning } from "@/lib/emailCheck";
 import { formatDistanceToNow } from "date-fns";
 import { Attendee, Question, Pass } from "../../types";
 import { cn } from "@/lib/utils";
@@ -172,6 +173,14 @@ export function RegistryTable({
                                                                     {attendee.first_name} {attendee.last_name}
                                                                 </p>
                                                                 <p className="text-[10px] font-bold text-gray-400">{attendee.email}</p>
+                                                                {emailWarning(attendee.email) && (
+                                                                    <p
+                                                                        className="mt-0.5 inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-700"
+                                                                        title={emailWarning(attendee.email) || undefined}
+                                                                    >
+                                                                        <AlertTriangle className="h-3 w-3" /> Check email
+                                                                    </p>
+                                                                )}
                                                             </div>
                                                         </div>
                                                     </td>

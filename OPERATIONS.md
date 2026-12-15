@@ -369,3 +369,47 @@ update auth.users
 set encrypted_password = crypt('Temp-Password-Change-Me-2026', gen_salt('bf'))
 where email = 'your@email.com';
 ```
+
+## Wrong email addresses (typos) and tickets that never arrived
+
+**Prevention (automatic).** Every guest's email, not just the first, must be a usable address on the page and on the
+server (no spaces, has an `@`, ends in `.com` / `.ng` etc.). If it looks like a typo of a popular provider
+(`gnail.com`, `gmial.com`, `gmail.con`, `yaho.com`) the form asks "Did you mean …?" and the person taps *Yes, use this*
+or *No, mine is correct*. In the dashboard guest list, a saved address that looks wrong shows an amber **Check email** tag.
+
+**Fix one guest.** Dashboard → Registry → click the guest → pencil next to the email → type the correct address, leave
+*Resend* ticked → Save. It updates the address and sends the ticket again.
+
+**Find more (run in the Supabase SQL editor; these only read).** Replace the tag if needed.
+
+```sql
+-- 1) Addresses that cannot work (space, no @, no dot/ending) or are a known provider typo
+select a.first_name, a.last_name, a.email, a.email_status, p.title as ticket
+from attendees a
+join events e on e.id = a.event_id
+left join passes p on p.id = a.pass_id
+where e.tag = 'main-character-fest-2026-z5fk'
+  and (
+    a.email ~ '\s'
+    or a.email !~ '^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$'
+    or lower(split_part(a.email,'@',2)) in (
+      'gnail.com','gmial.com','gmai.com','gmaill.com','gmail.co','gmail.con','gmail.comm','gamil.com','gmail.cm','gmal.com',
+      'yaho.com','yahooo.com','yahoo.con','yahoo.co','hotmial.com','hotmal.com','hotmail.con','outlok.com','outlook.con','icloud.con'
+    )
+  )
+order by a.created_at;
+
+-- 2) Every email domain used, rarest first: typos stand out as a domain with 1-2 guests
+select lower(split_part(a.email,'@',2)) as domain, count(*) as guests
+from attendees a join events e on e.id = a.event_id
+where e.tag = 'main-character-fest-2026-z5fk'
+group by 1 order by guests asc, domain;
+
+-- 3) Emails the provider says bounced (the surest sign a ticket never arrived)
+select a.first_name, a.last_name, a.email, d.email_type, d.bounced_at, d.bounce_reason
+from email_deliveries d
+join attendees a on a.id = d.attendee_id
+join events e on e.id = d.event_id
+where e.tag = 'main-character-fest-2026-z5fk' and d.status = 'bounced'
+order by d.bounced_at desc;
+```

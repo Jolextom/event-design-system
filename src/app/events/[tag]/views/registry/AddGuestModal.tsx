@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { X, User, Loader2 } from "lucide-react";
+import { suggestEmail } from "@/lib/emailCheck";
 
 interface AddGuestModalProps {
     isOpen: boolean;
@@ -92,6 +93,19 @@ export function AddGuestModal({
                                         value={formData.email}
                                         onChange={(e) => setFormData(prev => ({ ...prev, email: e.target.value }))}
                                     />
+                                    {suggestEmail(formData.email) && (
+                                        <p className="ml-1 text-xs font-bold text-amber-700">
+                                            Looks like a typo. Did you mean{" "}
+                                            <button
+                                                type="button"
+                                                className="underline"
+                                                onClick={() => setFormData(prev => ({ ...prev, email: suggestEmail(prev.email) || prev.email }))}
+                                            >
+                                                {suggestEmail(formData.email)}
+                                            </button>
+                                            ?
+                                        </p>
+                                    )}
                                 </div>
 
                                 <button

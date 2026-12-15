@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { X, Loader2, Save, Mail, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { createClient } from '@supabase/supabase-js';
+import { emailProblem, suggestEmail } from '@/lib/emailCheck';
 
 interface EditEmailModalProps {
     isOpen: boolean;
@@ -40,6 +41,13 @@ export function EditEmailModal({
             );
 
             const cleanEmail = newEmail.trim().toLowerCase();
+
+            const problem = emailProblem(cleanEmail);
+            if (problem) {
+                setError(problem);
+                setSaving(false);
+                return;
+            }
 
             // 1. Check if email already registered in THIS event
             const { data: existing } = await supabase
@@ -149,6 +157,15 @@ export function EditEmailModal({
                                     <p className="text-xs text-gray-400 font-medium ml-1">
                                         Update email for {attendee.first_name} {attendee.last_name}
                                     </p>
+                                    {suggestEmail(newEmail) && (
+                                        <p className="text-xs font-bold text-amber-700 ml-1">
+                                            Looks like a typo. Did you mean{" "}
+                                            <button type="button" className="underline" onClick={() => setNewEmail(suggestEmail(newEmail) || newEmail)}>
+                                                {suggestEmail(newEmail)}
+                                            </button>
+                                            ?
+                                        </p>
+                                    )}
                                 </div>
 
                                 <div className="p-4 border border-gray-200 rounded-xl flex items-start gap-3 cursor-pointer hover:bg-gray-50 transition-colors" onClick={() => setShouldResend(!shouldResend)}>
