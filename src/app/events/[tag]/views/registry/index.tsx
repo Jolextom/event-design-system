@@ -9,6 +9,7 @@ import { evaluateSegment } from "../../utils/segmentLogic";
 import { ActiveFilterBanner } from "./ActiveFilterBanner";
 import { RegistryHeader } from "./RegistryHeader";
 import { RegistryTable } from "./RegistryTable";
+import { EmailCheck } from "./EmailCheck";
 import { PaginationFooter } from "./PaginationFooter";
 import { AddGuestModal } from "./AddGuestModal";
 import { GuestDetailsSidePanel } from "./GuestDetailsSidePanel";
@@ -84,6 +85,8 @@ export function RegistryView({
                 onAddGuest={() => logic.setIsAddGuestModalOpen(true)}
                 onManageFields={() => logic.setIsGuestFieldsDrawerOpen(true)}
             />
+
+            <EmailCheck eventId={eventId} refreshKey={attendees.length} onChanged={() => onRefresh?.()} />
 
             {logic.activeFilter && (
                 <ActiveFilterBanner
