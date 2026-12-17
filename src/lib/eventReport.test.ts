@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildReport, passTitleOf, isPaid, toCsv, ago } from "./eventReport.ts";
+import { buildReport, passTitleOf, isPaid, toCsv, ago, phoneCell } from "./eventReport.ts";
 
 const att = (id: string, email: string, extra: Record<string, unknown> = {}) => ({ id, first_name: id, last_name: "X", email, check_in: false, ...extra });
 const passes = [{ id: "p1", title: "Single" }, { id: "p2", title: "Group of 3" }];
@@ -51,6 +51,14 @@ test("not paid yet: pending orders only, newest first, one per person, and not p
 test("CSV: quotes and commas escaped, spreadsheet formulas defused", () => {
     const csv = toCsv([["Name", "Note"], ['Ada "A" O', "a,b"], ["=HYPERLINK(1)", "+1"], [null, 5]]);
     assert.equal(csv, 'Name,Note\r\n"Ada ""A"" O","a,b"\r\n\'=HYPERLINK(1),\'+1\r\n,5');
+});
+
+test("CSV: phone numbers keep their leading 0 and + (as text), ordinary answers are untouched", () => {
+    const csv = toCsv([["Phone", "Gender"], [phoneCell("08012345678"), "Female"], [phoneCell("+234 801 234 5678"), "Male"], [phoneCell("not a number"), "-"]]);
+    assert.equal(csv, 'Phone,Gender\r\n"=""08012345678""",Female\r\n"=""+234 801 234 5678""",Male\r\nnot a number,\'-');
+    assert.deepEqual(phoneCell("08012345678"), { text: "08012345678" });
+    assert.equal(phoneCell("12"), "12");
+    assert.equal(phoneCell(null), "");
 });
 
 test("ago", () => {

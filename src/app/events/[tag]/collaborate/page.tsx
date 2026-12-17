@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { CollaboratorRegistryTable, CollaboratorAttendeeRow } from "../views/registry/CollaboratorRegistryTable";
-import { ago, groupFilterValues, normalizeFilterValue, passTitleOf, toCsv, type PendingRow, type ReportSummary } from "@/lib/eventReport";
+import { ago, groupFilterValues, normalizeFilterValue, passTitleOf, phoneCell, toCsv, type PendingRow, type ReportSummary } from "@/lib/eventReport";
 
 interface Collaborator {
     id: string;
@@ -48,6 +48,7 @@ export default function CollaboratePage() {
     const [mineOnly, setMineOnly] = useState(false);
     /** e.g. ["Region"]: the answers this event's report can be filtered by. */
     const [filterLabels, setFilterLabels] = useState<string[]>([]);
+    const [columnLabels, setColumnLabels] = useState<string[]>([]);
     /** The chosen answer per filter (normalised), e.g. { Region: "lagos mainland" }. Kept in the page address so a filtered view can be shared. */
     const [picked, setPicked] = useState<Record<string, string>>({});
     const [copied, setCopied] = useState<"list" | "link" | "counts" | null>(null);
@@ -102,6 +103,7 @@ export default function CollaboratePage() {
             setEventTitle(data.event.event_title);
             setAttendees(data.attendees);
             setFilterLabels(Array.isArray(data.filterLabels) ? data.filterLabels : []);
+            setColumnLabels(Array.isArray(data.columnLabels) ? data.columnLabels : []);
             setSummary(data.summary ?? null);
             setPending(data.pending ?? null);
             setGeneratedAt(data.generatedAt ?? new Date().toISOString());
@@ -237,8 +239,17 @@ export default function CollaboratePage() {
             tab === "pending"
                 ? [["Name", "Email", "Ticket", "Status", "Started"], ...filteredPending.map((p) => [p.name, p.email, p.ticket, "Not paid yet", p.startedAt ?? ""])]
                 : [
-                    ["Name", "Email", "Ticket", "Status", "Registered", ...filterLabels],
-                    ...filteredAttendees.map((a) => [`${a.first_name} ${a.last_name}`.trim(), a.email, passTitleOf(a.pass), a.check_in ? "Checked in" : "Registered", a.created_at ?? "", ...filterLabels.map((l) => a.filters?.[l] ?? "")]),
+                    ["Name", "Email", "Phone", "Ticket", "Status", "Registered", ...columnLabels, ...filterLabels],
+                    ...filteredAttendees.map((a) => [
+                        `${a.first_name} ${a.last_name}`.trim(),
+                        a.email,
+                        phoneCell(a.contact),
+                        passTitleOf(a.pass),
+                        a.check_in ? "Checked in" : "Registered",
+                        a.created_at ?? "",
+                        ...columnLabels.map((l) => a.columns?.[l] ?? ""),
+                        ...filterLabels.map((l) => a.filters?.[l] ?? ""),
+                    ]),
                 ];
         const blob = new Blob(["﻿" + toCsv(rows)], { type: "text/csv;charset=utf-8" });
         const url = URL.createObjectURL(blob);

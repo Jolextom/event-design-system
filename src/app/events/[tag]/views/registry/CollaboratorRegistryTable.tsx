@@ -22,6 +22,7 @@ export interface CollaboratorAttendeeRow {
     filters?: Record<string, string>;
     /** The guest's phone number, when this event shares it with the report. */
     contact?: string;
+    columns?: Record<string, string>;
 }
 
 interface CollaboratorRegistryTableProps {
