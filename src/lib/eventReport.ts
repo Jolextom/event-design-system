@@ -99,9 +99,23 @@ export function buildReport(input: { attendees: ReportAttendee[]; orders: Report
     };
 }
 
+/** A cell that must stay exactly as typed (see phoneCell). */
+export type TextCell = { text: string };
+export type CsvCell = string | number | null | undefined | TextCell;
+
+/**
+ * Phone numbers typed as "08012345678" or "+2348012345678" lose their leading 0 (and the + is treated as a formula) when a
+ * spreadsheet opens the CSV, which looks like missing data. Wrapping them as text keeps them exactly as typed.
+ */
+export function phoneCell(v: string | null | undefined): CsvCell {
+    const s = (v ?? "").trim();
+    return /^(\+|0)[\d\s\-().]{6,}$/.test(s) ? { text: s } : s;
+}
+
 /** CSV a spreadsheet opens safely: quotes escaped, and cells that start with = + - @ can't run as formulas. */
-export function toCsv(rows: (string | number | null | undefined)[][]): string {
-    const cell = (v: string | number | null | undefined) => {
+export function toCsv(rows: CsvCell[][]): string {
+    const cell = (v: CsvCell) => {
+        if (v && typeof v === "object") return `"=""${v.text.replace(/"/g, '""""')}"""`;
         let s = v === null || v === undefined ? "" : String(v);
         if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
         return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

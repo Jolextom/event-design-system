@@ -424,3 +424,14 @@ join events e on e.id = d.event_id
 where e.tag = 'main-character-fest-2026-z5fk' and d.status = 'bounced'
 order by d.bounced_at desc;
 ```
+
+## Guest exports (what each one contains)
+
+- **Dashboard → Registry → Export CSV**: everything on screen after your search/filter: ID, name, email, status, checked-in (+ time), ticket, ref,
+  registered on, booked by (the buyer's email), every variable column and EVERY registration question (Phone, Gender, School, Region, allergies...).
+  Quotes/commas/new lines inside an answer are escaped properly (one odd answer used to shift the columns after it).
+- **Shared guest list → Download CSV** (what team leads/clients use): Name, Email, **Phone**, Ticket, Status, Registered, then the extra columns set in
+  `src/app/[tag]/theme.ts` under `reportColumns` (Main Character Fest: **Gender, School / organisation, Attending as, First time**), then the filter
+  columns (**Region**). To add or remove a column, edit that list (a column is the answer to the first question whose title contains the words).
+  Allergies and consent are left out on purpose; anyone with the access code can download this file.
+- Phone numbers are written as text, so a spreadsheet keeps the leading `0` / `+234` instead of showing `8012345678`.

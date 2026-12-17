@@ -64,6 +64,12 @@ export interface PageTheme {
      * access code can see these numbers, so set it only when the people you share the link with should have them.
      */
     reportContact?: { questionContains: string };
+    /**
+     * Extra guest details added as COLUMNS to the shared report's CSV download (not filters), e.g. Gender, School. Each is the
+     * answer to the first question whose title contains the words. Whoever holds the access code can download these, so list only
+     * what the people you share the link with should have. Leave out sensitive answers (allergies...). Omit for none.
+     */
+    reportColumns?: { label: string; questionContains: string }[];
     /** Show a live "only N left" meter under limited tickets of this kind (real numbers only). Omit for none. */
     stockMeter?: StockMeterConfig;
     /**
@@ -155,6 +161,12 @@ const MAIN_CHARACTER_FEST: PageTheme = {
     stockMeter: { passType: "group", singular: "group", plural: "groups" },
     reportFilters: [{ label: "Region", questionContains: "region" }],
     reportContact: { questionContains: "phone" },
+    reportColumns: [
+        { label: "Gender", questionContains: "gender" },
+        { label: "School / organisation", questionContains: "school" },
+        { label: "Attending as", questionContains: "attending as" },
+        { label: "First time", questionContains: "first campus" },
+    ],
     colorScheme: "dark",
     allowInvites: false,
     community: {
@@ -239,6 +251,11 @@ export function invitesAllowedForTag(tag?: string | null): boolean {
 /** The word that identifies the phone-number question for this event's shared report, if it shares numbers. */
 export function reportContactForTag(tag?: string | null): string | undefined {
     return resolveTheme(tag).reportContact?.questionContains;
+}
+
+/** The extra guest details the shared report's CSV carries for this event (none for events without a setup). */
+export function reportColumnsForTag(tag?: string | null): { label: string; questionContains: string }[] {
+    return resolveTheme(tag).reportColumns ?? [];
 }
 
 /** The questions the shared guest-list report can be filtered by for this event (none for events without a setup). */

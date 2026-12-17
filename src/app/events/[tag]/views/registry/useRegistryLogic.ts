@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { Attendee, Question, Pass, Group, EventVariable } from "../../types";
 import { evaluateSegment } from "../../utils/segmentLogic";
 import { runRandomSplit } from "../../utils/automationLogic";
+import { phoneCell, toCsv, type CsvCell } from "@/lib/eventReport";
 
 interface UseRegistryLogicProps {
     attendees: Attendee[];
@@ -176,33 +177,39 @@ export function useRegistryLogic({
     // Handlers
     const exportToCSV = () => {
         if (!filteredAttendees.length) return;
-        const headers = ["ID", "First Name", "Last Name", "Email", "Status", "Checked In", "Ticket", "Ref"];
+        // Every guest detail: the fixed columns, then each variable, then EVERY registration question (Phone, Gender, School...).
+        // toCsv escapes quotes/commas/new lines (one odd answer used to shift every column after it) and phoneCell keeps
+        // "0801..." / "+234..." exactly as typed instead of letting the spreadsheet drop the 0.
+        const headers = ["ID", "First Name", "Last Name", "Email", "Status", "Checked In", "Checked In At", "Ticket", "Ref", "Registered On", "Booked By"];
         variables.forEach(v => headers.push(v.name));
         questions.forEach(q => headers.push(q.title));
 
-        const csvContent = [
-            headers.join(","),
-            ...filteredAttendees.map(a => {
-                const row = [
-                    a.id,
-                    `"${a.first_name || ''}"`,
-                    `"${a.last_name || ''}"`,
-                    `"${a.email || ''}"`,
-                    a.email_status,
-                    a.check_in ? "Yes" : "No",
-                    passes.find(p => p.id === a.pass_id)?.title || "Unknown",
-                    a.ref || ""
-                ];
-                variables.forEach(v => {
-                    row.push(`"${a.properties?.[v.name] || ''}"`);
-                });
-                questions.forEach(q => {
-                    const ans = a.responses?.[q.id];
-                    row.push(`"${ans || ''}"`);
-                });
-                return row.join(",");
-            })
-        ].join("\n");
+        const rows: CsvCell[][] = [headers];
+        for (const a of filteredAttendees) {
+            const row: CsvCell[] = [
+                a.id,
+                a.first_name || "",
+                a.last_name || "",
+                a.email || "",
+                a.email_status ?? "",
+                a.check_in ? "Yes" : "No",
+                a.check_in_time ?? "",
+                passes.find(p => p.id === a.pass_id)?.title || "Unknown",
+                a.ref || "",
+                a.created_at ?? "",
+                a.order?.email ?? "",
+            ];
+            variables.forEach(v => {
+                const val = a.properties?.[v.name];
+                row.push(val === undefined || val === null ? "" : phoneCell(String(val)));
+            });
+            questions.forEach(q => {
+                const ans = a.responses?.[q.id];
+                row.push(ans === undefined || ans === null ? "" : phoneCell(String(ans)));
+            });
+            rows.push(row);
+        }
+        const csvContent = "\uFEFF" + toCsv(rows); // BOM: Excel shows names/answers with accents correctly
 
         const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
         const link = document.createElement("a");
