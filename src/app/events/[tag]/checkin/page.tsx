@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import dynamic from "next/dynamic";
 import {
     Search,
@@ -29,6 +29,7 @@ import { createClient } from "@supabase/supabase-js";
 import { useParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import DelegationRosterModal, { DelegationStudent } from "./components/DelegationRosterModal";
+import { findGuestByScan, scannedCode } from "@/lib/checkinMatch";
 
 // Dynamic import for camera scanner (no SSR)
 const QrCameraScanner = dynamic(() => import("./components/QrCameraScanner"), {
@@ -277,6 +278,12 @@ export default function CheckInPage() {
     const [selectedAttendeeDetails, setSelectedAttendeeDetails] = useState<Attendee | null>(null);
     const [copiedRef, setCopiedRef] = useState<string | null>(null);
 
+    // Guest-list health: a failed load must be visible (it used to look like "no guests"), and several desks share one list.
+    const [loadError, setLoadError] = useState<string | null>(null);
+    const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
+    const lastWriteRef = useRef(0); // when THIS device last saved a check-in/undo (a slower, older refresh must not undo it)
+    const busyRef = useRef(false);
+
     // Check localStorage on mount for persisted session
     useEffect(() => {
         const restoreSession = async () => {
@@ -383,44 +390,72 @@ export default function CheckInPage() {
         return () => clearInterval(interval);
     }, [staff]);
 
-    // Fetch attendees with rich details
-    const fetchAttendees = async (eventId: string) => {
-        setLoading(true);
-        const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
+    // Fetch attendees with rich details. `silent` = background refresh: no spinner, keeps the current list if it fails.
+    const fetchAttendees = async (eventId: string, silent = false) => {
+        if (!silent) setLoading(true);
+        const startedAt = Date.now();
+        try {
+            const supabase = createClient(
+                process.env.NEXT_PUBLIC_SUPABASE_URL!,
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+            );
 
-        const { data: attendeesData, error } = await supabase
-            .from("attendees")
-            .select(
-                "id, first_name, last_name, email, ref, check_in, check_in_time, checked_in_by, email_status, properties, pass:passes(title), answers(question_id, answer_text, questions(title))"
-            )
-            .eq("event_id", eventId)
-            .neq("email_status", "invited")
-            .order("first_name", { ascending: true });
+            const { data: attendeesData, error } = await supabase
+                .from("attendees")
+                .select(
+                    "id, first_name, last_name, email, ref, check_in, check_in_time, checked_in_by, email_status, properties, pass:passes(title), answers(question_id, answer_text, questions(title))"
+                )
+                .eq("event_id", eventId)
+                .neq("email_status", "invited")
+                .order("first_name", { ascending: true });
 
-        if (error) {
-            console.error("Error fetching attendees:", error);
+            if (error) throw error;
+            // A check-in saved from this device while this was loading is newer than this copy: skip it, the next refresh is fine.
+            if (silent && lastWriteRef.current > startedAt) return;
+
+            const enrichedList = (attendeesData || []).map(extractAttendeeDetails);
+            const passes = Array.from(
+                new Set(
+                    enrichedList.map((a) => {
+                        if (Array.isArray(a.pass)) return a.pass[0]?.title || "General Admission";
+                        return a.pass?.title || "General Admission";
+                    })
+                )
+            ).sort();
+
+            setUniquePasses(passes);
+            setAttendees(enrichedList);
+            setFilteredAttendees(enrichedList);
+            setLoadError(null);
+            setLastUpdated(new Date());
+        } catch (err) {
+            console.error("Error fetching attendees:", err);
+            setLoadError(
+                silent
+                    ? "Couldn't refresh the guest list (weak signal?). You're seeing the last copy. Check-ins still save."
+                    : "Couldn't load the guest list. Check your internet connection, then tap Try again."
+            );
+        } finally {
+            if (!silent) setLoading(false);
         }
-
-        const rawList = attendeesData || [];
-        const enrichedList = rawList.map(extractAttendeeDetails);
-
-        const passes = Array.from(
-            new Set(
-                enrichedList.map((a) => {
-                    if (Array.isArray(a.pass)) return a.pass[0]?.title || "General Admission";
-                    return a.pass?.title || "General Admission";
-                })
-            )
-        ).sort();
-
-        setUniquePasses(passes);
-        setAttendees(enrichedList);
-        setFilteredAttendees(enrichedList);
-        setLoading(false);
     };
+
+    // Several desks share one list: pick up their check-ins (and any late guests) every 30 s, and when the phone comes back online / the tab is reopened.
+    useEffect(() => {
+        if (!staff || !event?.id) return;
+        const eventId = event.id as string;
+        const refresh = () => {
+            if (document.visibilityState === "visible" && !busyRef.current) void fetchAttendees(eventId, true);
+        };
+        const timer = setInterval(refresh, 30000);
+        window.addEventListener("online", refresh);
+        document.addEventListener("visibilitychange", refresh);
+        return () => {
+            clearInterval(timer);
+            window.removeEventListener("online", refresh);
+            document.removeEventListener("visibilitychange", refresh);
+        };
+    }, [staff, event?.id]);
 
     // Save School Delegation Attendance
     const handleSaveDelegation = async (students: DelegationStudent[], notes: string) => {
@@ -535,82 +570,121 @@ export default function CheckInPage() {
         setFilteredAttendees(result);
     }, [searchQuery, selectedPassFilter, filterTourOnly, activeMode, attendees]);
 
-    // Check In Action
-    const handleCheckIn = async (attendeeId: string) => {
+    // Check In Action. Returns whether THIS tap checked them in. Never says "done" unless the database really saved it.
+    const handleCheckIn = async (attendeeId: string): Promise<"ok" | "already" | "failed"> => {
+        const person = attendees.find((a) => a.id === attendeeId);
+        const label = person ? `${person.first_name} ${person.last_name}`.trim() : "this guest";
         setCheckingIn(attendeeId);
-        const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-
-        const now = new Date().toISOString();
-        const staffName = staff ? `${staff.first_name} ${staff.last_name}` : null;
-        const updates = {
-            check_in: true,
-            check_in_time: now,
-            checked_in_by_staff_id: staff?.id || null,
-            checked_in_by: staffName,
-        };
-
-        const { error } = await supabase.from("attendees").update(updates).eq("id", attendeeId);
-
-        if (!error) {
-            setSuccessId(attendeeId);
-            setAttendees((prev) =>
-                prev.map((a) => (a.id === attendeeId ? { ...a, ...updates } : a))
+        busyRef.current = true;
+        try {
+            const supabase = createClient(
+                process.env.NEXT_PUBLIC_SUPABASE_URL!,
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
             );
-            setTimeout(() => setSuccessId(null), 2000);
+
+            const now = new Date().toISOString();
+            const staffName = staff ? `${staff.first_name} ${staff.last_name}` : null;
+            const updates = {
+                check_in: true,
+                check_in_time: now,
+                checked_in_by_staff_id: staff?.id || null,
+                checked_in_by: staffName,
+            };
+
+            // Only claims the guest if nobody has checked them in yet (another desk may have, since this list loaded).
+            const { data: saved, error } = await supabase
+                .from("attendees")
+                .update(updates)
+                .eq("id", attendeeId)
+                .or("check_in.is.null,check_in.eq.false")
+                .select("id");
+            if (error) throw error;
+            lastWriteRef.current = Date.now();
+
+            if (saved && saved.length > 0) {
+                setAttendees((prev) => prev.map((a) => (a.id === attendeeId ? { ...a, ...updates } : a)));
+                setSuccessId(attendeeId);
+                setTimeout(() => setSuccessId(null), 2000);
+                return "ok";
+            }
+
+            // Nothing changed: see what is saved. (Someone else checked them in, or the row is gone.)
+            const { data: row } = await supabase
+                .from("attendees")
+                .select("check_in, check_in_time, checked_in_by, checked_in_by_staff_id")
+                .eq("id", attendeeId)
+                .maybeSingle();
+            if (row?.check_in) {
+                const mine = row.checked_in_by_staff_id && row.checked_in_by_staff_id === staff?.id && Date.now() - Date.parse(row.check_in_time || "") < 30000;
+                setAttendees((prev) => prev.map((a) => (a.id === attendeeId ? { ...a, check_in: true, check_in_time: row.check_in_time, checked_in_by: row.checked_in_by } : a)));
+                if (mine) return "ok"; // our own write, just not echoed back
+                const at = row.check_in_time ? new Date(row.check_in_time).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "earlier";
+                playScanSound("warning");
+                setScanNotification({
+                    type: "warning",
+                    title: "Already Checked In",
+                    message: `${label} was already checked in at ${at}${row.checked_in_by ? ` by ${row.checked_in_by}` : ""}.`,
+                    attendee: person ? { ...person, check_in: true } : undefined,
+                });
+                return "already";
+            }
+            throw new Error("not saved");
+        } catch (err) {
+            console.error("Check-in failed:", err);
+            playScanSound("warning");
+            setScanNotification({
+                type: "warning",
+                title: "NOT checked in: didn't save",
+                message: `${label} was NOT saved as checked in (no signal, or a server problem). Tap Check In again once you're online.`,
+            });
+            return "failed";
+        } finally {
+            busyRef.current = false;
+            setCheckingIn(null);
         }
-        setCheckingIn(null);
     };
 
     // Undo Check In
     const handleUndoCheckIn = async (attendeeId: string) => {
         setCheckingIn(attendeeId);
-        const supabase = createClient(
-            process.env.NEXT_PUBLIC_SUPABASE_URL!,
-            process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-        );
-
-        const updates = {
-            check_in: false,
-            check_in_time: null,
-            checked_in_by_staff_id: null,
-            checked_in_by: null,
-        };
-
-        const { error } = await supabase.from("attendees").update(updates).eq("id", attendeeId);
-
-        if (!error) {
-            setAttendees((prev) =>
-                prev.map((a) => (a.id === attendeeId ? { ...a, ...updates } : a))
+        busyRef.current = true;
+        try {
+            const supabase = createClient(
+                process.env.NEXT_PUBLIC_SUPABASE_URL!,
+                process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
             );
+
+            const updates = {
+                check_in: false,
+                check_in_time: null,
+                checked_in_by_staff_id: null,
+                checked_in_by: null,
+            };
+
+            const { error } = await supabase.from("attendees").update(updates).eq("id", attendeeId);
+            if (error) throw error;
+            lastWriteRef.current = Date.now();
+            setAttendees((prev) => prev.map((a) => (a.id === attendeeId ? { ...a, ...updates } : a)));
             if (scanNotification?.attendee?.id === attendeeId) {
                 setScanNotification(null);
             }
+        } catch (err) {
+            console.error("Undo check-in failed:", err);
+            setScanNotification({
+                type: "warning",
+                title: "Undo didn't save",
+                message: "Couldn't undo that check-in (no signal?). They are still marked as checked in. Try again once you're online.",
+            });
+        } finally {
+            busyRef.current = false;
+            setCheckingIn(null);
         }
-        setCheckingIn(null);
     };
 
     // Handle Scanned QR Code
     const handleQrScan = async (decodedText: string) => {
-        const raw = decodedText.trim();
-        let cleanCode = raw;
-
-        // If QR is a URL (e.g. https://.../join/EF-...), extract the ref
-        if (raw.includes("/join/")) {
-            cleanCode = raw.split("/join/")[1]?.split("?")[0]?.split("/")[0] || raw;
-        }
-
-        const match = attendees.find((a) => {
-            if (!a.ref) return false;
-            return (
-                a.ref.toLowerCase() === cleanCode.toLowerCase() ||
-                a.ref.toLowerCase().includes(cleanCode.toLowerCase()) ||
-                cleanCode.toLowerCase().includes(a.ref.toLowerCase()) ||
-                a.id === cleanCode
-            );
-        });
+        const cleanCode = scannedCode(decodedText);
+        const match = findGuestByScan(attendees, decodedText);
 
         if (!match) {
             playScanSound("warning");
@@ -652,9 +726,10 @@ export default function CheckInPage() {
             return;
         }
 
-        // Auto check in
+        // Auto check in: confirmed only if it really saved (handleCheckIn explains "already" / "failed" itself)
+        const result = await handleCheckIn(match.id);
+        if (result !== "ok") return;
         playScanSound("success");
-        await handleCheckIn(match.id);
         setScanNotification({
             type: "success",
             title: "Check-In Confirmed!",
@@ -785,7 +860,7 @@ export default function CheckInPage() {
 
                     <div className="flex items-center gap-3">
                         {/* Live Check-in Counter */}
-                        <div className="hidden sm:flex items-center gap-2 bg-gray-50 border border-gray-200/60 rounded-xl px-3 py-1.5">
+                        <div className="flex items-center gap-2 bg-gray-50 border border-gray-200/60 rounded-xl px-3 py-1.5">
                             <div className="w-2 h-2 rounded-full bg-green-500 animate-pulse" />
                             <span className="text-xs font-black text-gray-900">{checkedInCount}</span>
                             <span className="text-[10px] font-bold text-gray-400">/ {attendees.length} in</span>
@@ -905,7 +980,8 @@ export default function CheckInPage() {
                     )}
                 </AnimatePresence>
 
-                {/* Mode Switcher: Individuals vs School Delegations */}
+                {/* Mode Switcher: Individuals vs School Delegations (only for events that have school delegations) */}
+                {schoolCount > 0 && (
                 <div className="grid grid-cols-3 gap-2 bg-gray-100/90 p-1.5 rounded-2xl border border-gray-200/60">
                     <button
                         onClick={() => setActiveMode("individuals")}
@@ -972,6 +1048,7 @@ export default function CheckInPage() {
                         </span>
                     </button>
                 </div>
+                )}
 
                 {/* School Delegations Highlight Banner when in schools mode */}
                 {activeMode === "schools" && (
@@ -1047,6 +1124,7 @@ export default function CheckInPage() {
                         ))}
 
                         {/* Special UNIPOD Tour Filter Pill */}
+                        {unipodTourCount > 0 && (
                         <button
                             onClick={() => setFilterTourOnly(!filterTourOnly)}
                             className={cn(
@@ -1059,7 +1137,33 @@ export default function CheckInPage() {
                             <Sparkles className="w-3 h-3" />
                             <span>UNIPOD Tour Only ({unipodTourCount})</span>
                         </button>
+                        )}
                     </div>
+                </div>
+
+                {/* List health: a failed load must be obvious, and the list says how fresh it is */}
+                {loadError && (
+                    <div className="flex items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-3.5 text-xs font-bold text-red-700" role="alert">
+                        <AlertTriangle className="h-4 w-4 shrink-0" />
+                        <span className="flex-1">{loadError}</span>
+                        <button
+                            onClick={() => event?.id && fetchAttendees(event.id, attendees.length > 0)}
+                            className="rounded-lg bg-red-600 px-3 py-1.5 text-[11px] font-black text-white"
+                        >
+                            Try again
+                        </button>
+                    </div>
+                )}
+                <div className="flex items-center justify-between px-1 text-[11px] font-bold text-gray-400">
+                    <span>
+                        {lastUpdated ? `Guest list updated ${lastUpdated.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : "Loading guest list..."}
+                    </span>
+                    <button
+                        onClick={() => event?.id && fetchAttendees(event.id, attendees.length > 0)}
+                        className="rounded-lg px-2 py-1 font-black text-gray-500 hover:bg-gray-100 hover:text-gray-900"
+                    >
+                        Refresh
+                    </button>
                 </div>
 
                 {/* Attendee Cards List */}
@@ -1471,10 +1575,14 @@ export default function CheckInPage() {
                         Showing {filteredAttendees.length} of {attendees.length} guests
                     </span>
                     <div className="flex items-center gap-3">
-                        <span className="font-bold text-gray-500">
-                            UNIPOD Slots: <strong className="text-emerald-600">{unipodTourCount}</strong>
-                        </span>
-                        <div className="h-3 w-px bg-gray-200" />
+                        {unipodTourCount > 0 && (
+                            <>
+                                <span className="font-bold text-gray-500">
+                                    UNIPOD Slots: <strong className="text-emerald-600">{unipodTourCount}</strong>
+                                </span>
+                                <div className="h-3 w-px bg-gray-200" />
+                            </>
+                        )}
                         <span className="font-bold text-gray-500">
                             Checked In:{" "}
                             <strong className="text-gray-900 font-black">

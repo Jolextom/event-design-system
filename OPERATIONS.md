@@ -435,3 +435,16 @@ order by d.bounced_at desc;
   columns (**Region**). To add or remove a column, edit that list (a column is the answer to the first question whose title contains the words).
   Allergies and consent are left out on purpose; anyone with the access code can download this file.
 - Phone numbers are written as text, so a spreadsheet keeps the leading `0` / `+234` instead of showing `8012345678`.
+
+## Check-in desk (event day)
+
+- Staff open `/events/<event-tag>/checkin` and enter their 6-digit access code (Dashboard → Operations → staff). Each phone keeps its own sign-in.
+- A check-in is **only shown as done once it is really saved**. No signal or a server error shows a red "NOT checked in: didn't save"
+  message and the guest stays unchecked: tap **Check In** again once online.
+- If another desk already checked the guest in, you get "Already Checked In at hh:mm by <desk>" instead of a second check-in.
+  Re-scanning the same ticket also says "Already Checked In".
+- Every phone refreshes the guest list every 30 seconds (and when it comes back online); "Guest list updated hh:mm" + **Refresh** are
+  under the search bar. A failed refresh shows a red banner and keeps the last copy.
+- The Schools tab and UNIPOD controls only appear when the event has school delegations / UNIPOD answers.
+- Scanning: a ticket's QR holds the guest's code (`EF-...`). An exact code always wins; a damaged/partial scan is only accepted when it
+  matches exactly one guest. Otherwise search by name, email, phone or code.
