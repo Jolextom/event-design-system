@@ -61,6 +61,10 @@ export default function QrCameraScanner({
     const [error, setError] = useState<string>("");
     const [isInitializing, setIsInitializing] = useState<boolean>(true);
     const lastScannedRef = useRef<{ text: string; time: number }>({ text: "", time: 0 });
+    // The camera callback is created once when the scanner opens. Calling `onScan` directly would keep using the guest
+    // list as it was at that moment, so a ticket scanned twice would never be flagged "already checked in".
+    const onScanRef = useRef(onScan);
+    onScanRef.current = onScan;
 
     useEffect(() => {
         let isMounted = true;
@@ -130,7 +134,7 @@ export default function QrCameraScanner({
                         return;
                     }
                     lastScannedRef.current = { text: decodedText, time: now };
-                    onScan(decodedText);
+                    onScanRef.current(decodedText);
                 },
                 () => {
                     // ignore frame-level decode failures
