@@ -388,6 +388,7 @@ create table if not exists public.ticket_codes (
   used_at timestamptz,
   note text,
   expires_at timestamptz,
+  discount_percent integer check (discount_percent between 1 and 99), -- empty = a free ticket
   created_at timestamptz not null default now(),
   unique (event_id, code)
 );

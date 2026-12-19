@@ -2,8 +2,9 @@ import { randomInt } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 /**
- * Free-ticket codes: single-use (or limited-use) codes an organiser hands out. A valid code makes ONE ticket free, whatever
- * it normally costs, and is used up when the registration completes, so a forwarded code can't be used twice.
+ * Ticket codes: single-use (or limited-use) codes an organiser hands out. A valid code either makes ONE ticket free
+ * (discount_percent empty) or takes a percentage off its price (e.g. 50), and is used up when the registration is taken, so a
+ * forwarded code can't be used twice. A discount code that was started but never paid for becomes usable again after a few minutes.
  *
  * Only the server ever reads or writes the table (it has no public access rules): the browser asks the server whether a
  * code is good, and the server decides again at checkout. Nothing here is a secret from the organiser, but codes are
@@ -21,11 +22,16 @@ export const TICKET_CODES_SQL = `create table if not exists public.ticket_codes 
   used_at timestamptz,
   note text,
   expires_at timestamptz,
+  discount_percent integer check (discount_percent between 1 and 99), -- empty = a free ticket
   created_at timestamptz not null default now(),
   unique (event_id, code)
 );
 alter table public.ticket_codes enable row level security;
 -- no policies on purpose: only the server (service role) can read or write codes`;
+
+/** One-time upgrade for a database that already has the table (adds "50% off" style codes). Safe to run twice. */
+export const TICKET_CODES_DISCOUNT_SQL = `alter table public.ticket_codes
+  add column if not exists discount_percent integer check (discount_percent between 1 and 99);`;
 
 export interface TicketCodeRow {
     id: string;
@@ -38,7 +44,53 @@ export interface TicketCodeRow {
     used_at?: string | null;
     note?: string | null;
     expires_at?: string | null;
+    /** Empty = the code makes the ticket free; 1-99 = that percentage off. */
+    discount_percent?: number | null;
     created_at?: string | null;
+}
+
+/** True when a database error means the discount_percent column hasn't been added yet. */
+export const isMissingDiscountColumn = (e: { code?: string; message?: string } | null) =>
+    !!e && (e.code === "42703" || e.code === "PGRST204" || /discount_percent/i.test(e.message ?? ""));
+
+type DiscountRow = Pick<TicketCodeRow, "discount_percent">;
+
+/**
+ * The percentage a code takes off, or null when the code makes the ticket FREE. A nonsense value (0, negative, not a number)
+ * is treated as "no discount" rather than "free": a bad row must never give a ticket away.
+ */
+export function discountPercentOf(row?: DiscountRow | null): number | null {
+    if (!row || row.discount_percent === null || row.discount_percent === undefined) return null;
+    const p = Number(row.discount_percent);
+    if (!Number.isFinite(p) || p <= 0) return 0; // 0 = "no discount" (see priceWithCode)
+    return p >= 100 ? null : Math.round(p);
+}
+
+/** A code that charges the (reduced) price, as opposed to a free one. */
+export function isDiscountCode(row?: DiscountRow | null): boolean {
+    const p = discountPercentOf(row);
+    return p !== null;
+}
+
+/**
+ * What the ticket costs once the code (if any) is applied. THE price rule: used by the server at checkout and mirrored
+ * on the page for display. `subtotal` is before the service fee.
+ */
+export function priceWithCode(input: {
+    unitPrice: number;
+    guestCount: number;
+    isGroup: boolean;
+    passIsFree: boolean;
+    code?: DiscountRow | null;
+}): { subtotal: number; isPaid: boolean; percent: number | null } {
+    const unit = Number(input.unitPrice) || 0;
+    const full = input.isGroup ? unit : unit * Math.max(1, input.guestCount);
+    if (input.passIsFree) return { subtotal: 0, isPaid: false, percent: null };
+    if (!input.code) return { subtotal: full, isPaid: full > 0, percent: null };
+    const pct = discountPercentOf(input.code);
+    if (pct === null) return { subtotal: 0, isPaid: false, percent: null }; // a free-ticket code
+    const subtotal = Math.round(full * (100 - pct)) / 100;
+    return { subtotal, isPaid: subtotal > 0, percent: pct };
 }
 
 /** No 0/O, 1/I/L: codes get read out loud and typed from paper. */
@@ -119,4 +171,71 @@ export async function releaseCode(db: SupabaseClient, rowId: string): Promise<vo
     const { data } = await db.from("ticket_codes").select("used_count").eq("id", rowId).maybeSingle();
     const n = Number((data as { used_count?: number } | null)?.used_count ?? 0);
     if (n > 0) await db.from("ticket_codes").update({ used_count: n - 1, ...(n - 1 === 0 ? { used_by_email: null, used_at: null } : {}) }).eq("id", rowId);
+}
+
+
+/** How long a started-but-unpaid discount code stays held for the person who started it. */
+export const RESERVATION_MS = 15 * 60 * 1000;
+
+/**
+ * A fully-used DISCOUNT code whose buyer never finished paying (the Paystack window was closed) shouldn't be lost forever.
+ *   finished  they paid: the code is really used
+ *   open      the same person is trying again, or the hold ran out: it can be taken
+ *   busy      someone started it moments ago: wait
+ */
+export function reservationDecision(
+    row: Pick<TicketCodeRow, "used_by_email" | "used_at">,
+    ctx: { finishedOrder: boolean; email?: string | null; now?: Date }
+): "finished" | "open" | "busy" {
+    if (ctx.finishedOrder) return "finished";
+    const mine = !!ctx.email && !!row.used_by_email && row.used_by_email.toLowerCase() === ctx.email.toLowerCase();
+    if (mine) return "open";
+    const at = row.used_at ? Date.parse(row.used_at) : NaN;
+    if (!Number.isFinite(at)) return "open";
+    return (ctx.now ?? new Date()).getTime() - at > RESERVATION_MS ? "open" : "busy";
+}
+
+/** Did whoever holds this code complete (pay for) their registration? */
+async function holderFinished(db: SupabaseClient, row: TicketCodeRow): Promise<boolean> {
+    if (!row.used_by_email) return false;
+    const { count } = await db
+        .from("orders_table")
+        .select("id", { count: "exact", head: true })
+        .eq("event_id", row.event_id)
+        .eq("email", row.used_by_email)
+        .eq("status", "completed");
+    return (count ?? 0) > 0;
+}
+
+const BUSY_MESSAGE = "Someone has just started using that code. If that was you, pay with the same email you started with; otherwise try again in a few minutes.";
+
+/**
+ * Why this code can't be used right now (null = fine): codeProblem(), plus the rule that an unfinished discount checkout
+ * releases its code. `email` is the person checking out (the code-box check on the page doesn't know it yet).
+ */
+export async function codeProblemFor(
+    db: SupabaseClient,
+    row: TicketCodeRow | null | undefined,
+    opts: { passId?: string; email?: string | null; now?: Date }
+): Promise<string | null> {
+    const now = opts.now ?? new Date();
+    const base = codeProblem(row, opts.passId, now);
+    if (!row || base !== "That code has already been used." || !isDiscountCode(row)) return base;
+    const decision = reservationDecision(row, { finishedOrder: await holderFinished(db, row), email: opts.email, now });
+    if (decision === "busy") return BUSY_MESSAGE;
+    if (decision === "finished") return base;
+    return codeProblem({ ...row, used_count: 0 }, opts.passId, now); // free to take: still check expiry and the ticket
+}
+
+/** Takes the code for this registration: a fresh use, or (discount codes only) over an abandoned checkout. */
+export async function claimOrRetakeCode(db: SupabaseClient, row: TicketCodeRow, email: string, now: Date = new Date()): Promise<boolean> {
+    if (row.used_count < row.max_uses) return claimCode(db, row, email, now);
+    if (!isDiscountCode(row)) return false;
+    if (reservationDecision(row, { finishedOrder: await holderFinished(db, row), email, now }) !== "open") return false;
+    // Take over the hold only if nobody else did since we read it (the update names the timestamp it expects).
+    let q = db.from("ticket_codes").update({ used_by_email: email, used_at: now.toISOString() }).eq("id", row.id).eq("used_count", row.used_count);
+    q = row.used_at ? q.eq("used_at", row.used_at) : q.is("used_at", null);
+    const { data, error } = await q.select("id");
+    if (error) { console.error("ticket code retake failed:", error); return false; }
+    return !!data && data.length > 0;
 }

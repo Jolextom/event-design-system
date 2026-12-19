@@ -59,6 +59,8 @@ export default function RegistrationPage() {
     // Every ticket the event has (private ones too): a valid free-ticket code unlocks one of them.
     const [allPasses, setAllPasses] = useState<Pass[]>([]);
     const [appliedCode, setAppliedCode] = useState<string | null>(null);
+    /** null = the applied code makes the ticket free; a number = that percentage off (display only: the server prices it). */
+    const [appliedDiscount, setAppliedDiscount] = useState<number | null>(null);
     const [codeOpen, setCodeOpen] = useState(false);
     const [codeInput, setCodeInput] = useState("");
     const [codeError, setCodeError] = useState<string | null>(null);
@@ -264,6 +266,7 @@ export default function RegistrationPage() {
                 return;
             }
             setAppliedCode(code);
+            setAppliedDiscount(typeof data.discountPercent === "number" ? data.discountPercent : null);
             setPasses([unlocked]);
             setSelectedTicket(unlocked.id);
             setCodeOpen(false);
@@ -276,6 +279,7 @@ export default function RegistrationPage() {
     };
     const clearCode = () => {
         setAppliedCode(null);
+        setAppliedDiscount(null);
         const listed = allPasses.filter((p) => !p.is_hidden);
         setPasses(listed);
         if (listed.length > 0) setSelectedTicket(firstBuyablePassId(listed) ?? listed[0].id);
@@ -510,10 +514,18 @@ export default function RegistrationPage() {
     const theme = resolveTheme(event.tag ?? tag);
     const now = new Date();
     const regClosed = registrationClosed(event, now);
-    const isPaid = !appliedCode && !currentTicket?.is_free && (currentTicket?.price ?? 0) > 0;
+    // What a ticket costs with the applied code (free, or a percentage off). Display only: the server works it out again.
+    const priceAfterCode = (p: Pass) => {
+        const list = p.price ?? 0;
+        if (p.is_free) return 0;
+        if (!appliedCode) return list;
+        if (appliedDiscount === null) return 0;
+        return Math.round(list * (100 - appliedDiscount)) / 100;
+    };
+    const isPaid = !!currentTicket && priceAfterCode(currentTicket) > 0;
     const fmtNaira = (n: number) =>
         `₦${n.toLocaleString("en-NG", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
-    const priceLabel = (p: Pass) => (p.is_free || !!appliedCode ? "Free" : fmtNaira(p.price ?? 0));
+    const priceLabel = (p: Pass) => (priceAfterCode(p) <= 0 ? "Free" : fmtNaira(priceAfterCode(p)));
     const whenLabel = (iso: string) =>
         new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
     /** Why this ticket can't be bought right now, or null if it can. (The server re-checks all of this.) */
@@ -527,7 +539,7 @@ export default function RegistrationPage() {
     // What the customer pays for the selected ticket, including any service fee for this event.
     // Display only: the server computes the real amount again from the database.
     const currentCharge = currentTicket
-        ? computeCharge(currentTicket.is_free || appliedCode ? 0 : (currentTicket.price ?? 0), event.fee_config)
+        ? computeCharge(priceAfterCode(currentTicket), event.fee_config)
         : null;
     const canRegister = !!currentTicket && !unavailableReason(currentTicket) && !regClosed;
     const ctaText = canRegister ? theme.ctaLabel : regClosed ? "Registration closed" : (currentTicket && unavailableReason(currentTicket)) || "Unavailable";
@@ -535,7 +547,7 @@ export default function RegistrationPage() {
     // "Have a code?" for free-ticket codes
     const codeBox = appliedCode ? (
         <div className={cn("flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-sm", hairline)} data-testid="code-applied">
-            <span>Code applied: your ticket is free.</span>
+            <span>{appliedDiscount === null ? "Code applied: your ticket is free." : `Code applied: ${appliedDiscount}% off your ticket.`}</span>
             <button type="button" onClick={clearCode} className={cn("font-medium underline", muted)}>Remove</button>
         </div>
     ) : (

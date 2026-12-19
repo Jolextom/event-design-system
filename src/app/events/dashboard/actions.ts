@@ -12,7 +12,7 @@ import { deleteEvent, previewEventDelete, type EventDeletePreview } from "@/lib/
 import { cleanEmail, emailProblem } from "@/lib/emailCheck";
 import { bounceTrackingWorking, classifyEmailIssues, type DeliveryLite, type EmailIssue, type GuestLite } from "@/lib/emailIssues";
 import { resendGuestEmail } from "@/lib/guests";
-import { TICKET_CODES_SQL, codeState, formatCode, generateCodes, isMissingCodesTable, type CodeState, type TicketCodeRow } from "@/lib/ticketCodes";
+import { TICKET_CODES_DISCOUNT_SQL, TICKET_CODES_SQL, codeState, discountPercentOf, formatCode, generateCodes, isMissingCodesTable, isMissingDiscountColumn, type CodeState, type TicketCodeRow } from "@/lib/ticketCodes";
 
 /**
  * Deleting an event from the dashboard.
@@ -133,6 +133,8 @@ export interface TicketCodeListItem {
     passId: string;
     passTitle: string;
     note: string | null;
+    /** null = free ticket; a number = that percentage off. */
+    discountPercent: number | null;
     state: CodeState;
     usedBy: string | null;
     usedAt: string | null;
@@ -158,6 +160,7 @@ async function listCodes(eventId: string): Promise<TicketCodesResponse> {
             passId: r.pass_id,
             passTitle: titles.get(r.pass_id) ?? "(deleted ticket)",
             note: r.note ?? null,
+            discountPercent: discountPercentOf(r),
             state: codeState(r),
             usedBy: r.used_by_email ?? null,
             usedAt: r.used_at ?? null,
@@ -172,12 +175,17 @@ export async function listTicketCodesAction(input: { accessToken: string; eventI
     return listCodes(input.eventId);
 }
 
-export async function createTicketCodesAction(input: { accessToken: string; eventId: string; passId: string; count: number; note?: string }): Promise<TicketCodesResponse> {
+export async function createTicketCodesAction(input: { accessToken: string; eventId: string; passId: string; count: number; note?: string; /** omit/null = free ticket; 1-99 = percentage off */ discountPercent?: number | null }): Promise<TicketCodesResponse> {
     const auth = await authorizeEventOwner(input?.accessToken, input?.eventId);
     if (!auth.ok) return { ok: false, error: auth.error };
     const count = Math.floor(Number(input.count));
     if (!Number.isFinite(count) || count < 1 || count > 100) return { ok: false, error: "Choose between 1 and 100 codes." };
     if (typeof input.passId !== "string") return { ok: false, error: "Choose which ticket the codes are for." };
+    let discount: number | null = null;
+    if (input.discountPercent !== undefined && input.discountPercent !== null) {
+        discount = Math.floor(Number(input.discountPercent));
+        if (!Number.isFinite(discount) || discount < 1 || discount > 99) return { ok: false, error: "Choose a discount between 1% and 99%, or a free ticket." };
+    }
     const rl = rateLimit(`ticket-codes:${auth.userId}`, 20, 10 * 60 * 1000);
     if (!rl.ok) return { ok: false, error: `Too many requests. Try again in ${rl.retryAfterSec}s.` };
 
@@ -191,8 +199,16 @@ export async function createTicketCodesAction(input: { accessToken: string; even
 
     const note = typeof input.note === "string" ? input.note.trim().slice(0, 80) || null : null;
     const fresh = generateCodes(count, new Set((existing ?? []).map((r: { code: string }) => r.code)));
-    const { error } = await db.from("ticket_codes").insert(fresh.map((code) => ({ event_id: input.eventId, pass_id: input.passId, code, note })));
-    if (error) return isMissingCodesTable(error) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't create codes: ${error.message}` };
+    // Free codes are written exactly as before (no new column), so they keep working even before the one-time upgrade below.
+    const { error } = await db.from("ticket_codes").insert(
+        fresh.map((code) => ({ event_id: input.eventId, pass_id: input.passId, code, note, ...(discount !== null ? { discount_percent: discount } : {}) }))
+    );
+    if (error) {
+        if (discount !== null && isMissingDiscountColumn(error)) {
+            return { ok: false, error: "The database needs a one-time upgrade for discount codes. Run this once in the Supabase SQL editor, then create the codes again:", sql: TICKET_CODES_DISCOUNT_SQL };
+        }
+        return isMissingCodesTable(error) ? MISSING_CODES_TABLE : { ok: false, error: `Couldn't create codes: ${error.message}` };
+    }
     return listCodes(input.eventId);
 }
 

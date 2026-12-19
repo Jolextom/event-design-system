@@ -7,12 +7,13 @@ import { getAccessToken } from "@/lib/accessToken";
 import { createTicketCodesAction, deleteTicketCodeAction, listTicketCodesAction, type TicketCodeListItem, type TicketCodesResponse } from "../../dashboard/actions";
 import type { Pass } from "../types";
 
-/** Free-ticket codes: make a batch for a ticket, hand one to each person, see which have been used. */
+/** Ticket codes: make a batch (free tickets, or 50% off) for a ticket, hand one to each person, see which have been used. */
 export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: string | null; eventTag: string | null; passes: Pass[] }) {
     const [codes, setCodes] = useState<TicketCodeListItem[] | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [sql, setSql] = useState<string | null>(null);
     const [passId, setPassId] = useState("");
+    const [kind, setKind] = useState<"free" | "half">("free");
     const [count, setCount] = useState("6");
     const [note, setNote] = useState("");
     const [busy, setBusy] = useState(false);
@@ -45,7 +46,7 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
         if (!eventId || !passId) return;
         setBusy(true);
         try {
-            apply(await createTicketCodesAction({ accessToken: await getAccessToken(), eventId, passId, count: Number(count), note }));
+            apply(await createTicketCodesAction({ accessToken: await getAccessToken(), eventId, passId, count: Number(count), note, discountPercent: kind === "half" ? 50 : null }));
             setNote("");
         } catch (err) {
             failed(err);
@@ -75,14 +76,18 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
         <div className="space-y-6">
             <div className="rounded-[24px] border border-gray-100 bg-white p-6 space-y-4">
                 <div>
-                    <h3 className="text-base font-black text-gray-900">Free-ticket codes</h3>
+                    <h3 className="text-base font-black text-gray-900">Ticket codes</h3>
                     <p className="mt-1 text-xs font-bold text-gray-400">
-                        Make codes for people you give free tickets to. Each code works once: the person enters it (or opens its link) on your event page and gets their ticket free, then the code is used up.
+                        Make codes for people you give a free ticket, or 50% off, to. Each code works once: the person enters it (or opens its link) on your event page and gets the free or half-price ticket, then the code is used up.
                     </p>
                 </div>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_90px_1fr_auto]">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_130px_90px_1fr_auto]">
                     <select value={passId} onChange={(e) => setPassId(e.target.value)} className={input} aria-label="Ticket">
                         {passes.map((p) => <option key={p.id} value={p.id}>{p.title}{p.is_hidden ? " (private)" : ""}</option>)}
+                    </select>
+                    <select value={kind} onChange={(e) => setKind(e.target.value as "free" | "half")} className={input} aria-label="What the code gives">
+                        <option value="free">Free ticket</option>
+                        <option value="half">50% off</option>
                     </select>
                     <input value={count} onChange={(e) => setCount(e.target.value)} type="number" min={1} max={100} className={input} aria-label="How many codes" />
                     <input value={note} onChange={(e) => setNote(e.target.value)} placeholder="Label, e.g. Orientation (optional)" maxLength={80} className={input} />
@@ -91,7 +96,10 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
                     </button>
                 </div>
                 {passes.length === 0 && <p className="text-xs font-bold text-amber-600">Create a ticket first. A code is for one ticket (for example a free private ticket with the number of seats you want to hand out).</p>}
-                <p className="text-[11px] font-bold text-gray-400">A code makes that ticket free, so it is limited by the ticket&apos;s own capacity too.</p>
+                <p className="text-[11px] font-bold text-gray-400">
+                    A free code makes that ticket free; a 50% code takes half off its price (the service fee is added on top as usual). Either way it is limited by the ticket&apos;s own capacity too.
+                    A half-price code that someone starts but doesn&apos;t pay for becomes usable again after 15 minutes (or straight away for the same person).
+                </p>
             </div>
 
             {error && (
@@ -130,6 +138,9 @@ export function TicketCodesPanel({ eventId, eventTag, passes }: { eventId: strin
                             <div>
                                 <div className="flex items-center gap-3">
                                     <span className="font-mono text-base font-black tracking-wider text-gray-900">{c.code}</span>
+                                    <span className={cn("rounded-full px-2.5 py-1 text-[9px] font-black uppercase tracking-widest", c.discountPercent === null ? "bg-blue-50 text-blue-600" : "bg-violet-50 text-violet-600")}>
+                                        {c.discountPercent === null ? "Free" : `${c.discountPercent}% off`}
+                                    </span>
                                     <span className={cn("rounded-full px-2.5 py-1 text-[9px] font-black uppercase tracking-widest", c.state === "available" ? "bg-green-50 text-green-600" : c.state === "used" ? "bg-gray-100 text-gray-500" : "bg-amber-50 text-amber-600")}>
                                         {c.state === "available" ? "Unused" : c.state === "used" ? "Used" : "Expired"}
                                     </span>
