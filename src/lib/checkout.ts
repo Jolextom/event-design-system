@@ -7,7 +7,7 @@ import { computeCharge } from "./fees";
 import { emailProblem } from "./emailCheck";
 import { passSaleState, registrationClosed } from "./sales";
 import { missingRequiredQuestion, type RuleQuestion } from "./answers";
-import { claimCode, codeProblem, lookupCode, releaseCode, type TicketCodeRow } from "./ticketCodes";
+import { claimOrRetakeCode, codeProblemFor, lookupCode, priceWithCode, releaseCode, type TicketCodeRow } from "./ticketCodes";
 
 /**
  * Server-side checkout. The ONE place where a registration becomes an order,
@@ -41,7 +41,7 @@ export interface CheckoutInput {
     guests: CheckoutGuestInput[];
     /** ?ref= collaborator referral code */
     referralCode?: string | null;
-    /** A free-ticket code the organiser handed out: makes this ticket free and is used up by this registration. */
+    /** A ticket code the organiser handed out: makes this ticket free (or takes a percentage off) and is used up by this registration. */
     ticketCode?: string | null;
     /** Where Paystack sends the customer afterwards. Defaults to the receipt page on `origin`. */
     callbackUrl?: string | null;
@@ -203,23 +203,25 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
     const remaining = (pass.quantity_available || 0) - (pass.quantity_sold || 0);
     if (ticketQuantity > remaining) return fail(409, `Only ${remaining} ticket(s) remaining for ${pass.title}`);
 
-    // --- Free-ticket code: checked here, against the database, for THIS ticket ---
+    // --- Ticket code (free, or a percentage off): checked here, against the database, for THIS ticket ---
     let codeRow: TicketCodeRow | null = null;
     if (input.ticketCode) {
         codeRow = await lookupCode(supabase, event.id, input.ticketCode);
-        const problem = codeProblem(codeRow, pass.id, now);
+        const problem = await codeProblemFor(supabase, codeRow, { passId: pass.id, email: primary.email, now });
         if (problem) return fail(403, problem);
-        if (!isGroup && finalGuests.length > 1) return fail(400, "A code covers one free ticket.");
+        if (!isGroup && finalGuests.length > 1) return fail(400, "A code covers one ticket.");
     }
 
     // --- Price: from the database, never from the caller ---
-    // Individual tickets are priced per person; a group ticket is one flat price.
-    const unitPrice = Number(pass.price ?? 0);
-    const subtotal = pass.is_free || codeRow ? 0 : isGroup ? unitPrice : unitPrice * finalGuests.length;
-    const isPaid = !pass.is_free && !codeRow && subtotal > 0;
+    // Individual tickets are priced per person; a group ticket is one flat price. A code then makes it free or takes
+    // its percentage off (priceWithCode is the one rule, shared with the page's display and unit-tested).
+    const priced = priceWithCode({ unitPrice: Number(pass.price ?? 0), guestCount: finalGuests.length, isGroup, passIsFree: !!pass.is_free, code: codeRow });
+    const subtotal = priced.subtotal;
+    const isPaid = priced.isPaid;
 
     // Take the code's use now, atomically: if someone else just used it, stop here (before an order exists).
-    if (codeRow && !(await claimCode(supabase, codeRow, primary.email, now))) return fail(409, "That code has just been used.");
+    // (A discount code whose buyer started but never paid is taken over here too, see ticketCodes.ts.)
+    if (codeRow && !(await claimOrRetakeCode(supabase, codeRow, primary.email, now))) return fail(409, "That code has just been used.");
     const giveCodeBack = async () => { if (codeRow) await releaseCode(supabase, codeRow.id); };
     const charge = computeCharge(isPaid ? subtotal : 0, event.fee_config);
 
@@ -303,7 +305,10 @@ export async function createCheckout(input: CheckoutInput, opts: CheckoutOptions
             ...(subaccount ? { subaccount, transactionCharge: charge.serviceFeeKobo, bearer: "account" as const } : {}),
         });
 
-        if (paystackErr || !paystackData) return fail(502, paystackErr || "Failed to initialize payment");
+        if (paystackErr || !paystackData) {
+            await giveCodeBack(); // the payment never started: the code stays usable
+            return fail(502, paystackErr || "Failed to initialize payment");
+        }
 
         return {
             ok: true,

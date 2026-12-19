@@ -448,3 +448,21 @@ order by d.bounced_at desc;
 - The Schools tab and UNIPOD controls only appear when the event has school delegations / UNIPOD answers.
 - Scanning: a ticket's QR holds the guest's code (`EF-...`). An exact code always wins; a damaged/partial scan is only accepted when it
   matches exactly one guest. Otherwise search by name, email, phone or code.
+
+## 50%-off codes (alongside free codes)
+
+Dashboard → Ticketing → **Codes**: pick the ticket, choose **Free ticket** or **50% off**, how many, and Create. Each code works once and shows a
+Free / 50% off badge. The person enters it in "Have a code?" (or opens its link, `?code=...`): a 50% code shows the halved price
+(Single ₦15,000 → ₦7,500, Group of 3 ₦45,000 → ₦22,500) plus the usual service fee, and they pay through Paystack as normal.
+
+- **One-time database upgrade** (only needed before the FIRST 50% code; free codes work without it). If it's missing, the Codes tab shows this
+  SQL for you to run once in the Supabase SQL editor, then create the codes again:
+  ```sql
+  alter table public.ticket_codes
+    add column if not exists discount_percent integer check (discount_percent between 1 and 99);
+  ```
+- **The price is decided on the server** from the ticket's price and the code, stored on the order, and Paystack is checked against it. The page only displays it.
+- **Started but not paid:** a 50% code is taken when checkout starts. If the person closes the payment window, the same person (same email) can try
+  again at once, and anyone else can use the code again after 15 minutes. Once the payment completes the code is used for good.
+- A code only works for the ticket it was made for. A group code covers the whole group ticket at 50%; a single-ticket code covers one person.
+- Registration must be open: a closed event refuses every code (extend `registration_closes_at`, see above).
